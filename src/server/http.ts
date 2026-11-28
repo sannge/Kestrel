@@ -33,7 +33,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
   // The first window gets longer to connect (a cold browser start), so a launch whose window never appears still ends.
   const watch = (ms = idleMs) => { clearTimeout(idle); if (!clients.size && opts.onIdle) idle = setTimeout(() => !clients.size && opts.onIdle!(), ms); };
   watch(idleMs * 8);
-  app.on((e) => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); });
+  app.on((e) => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
   let origin = '';
 
   const server = http.createServer(async (req, res) => {
@@ -95,7 +95,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
     server.listen(port, '127.0.0.1', resolve);
   });
   origin = app.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  return { url: origin, openUrl: `${origin}/open?t=${token}`, launchKey, close: () => new Promise((r) => { clearTimeout(idle); for (const c of clients) c.end(); server.close(() => r()); }) };
+  return { url: origin, openUrl: `${origin}/open?t=${token}`, launchKey, close: () => new Promise((r) => { clearTimeout(idle); for (const c of clients) c.end(); clients.clear(); server.close(() => r()); }) };
 }
 
 function state(app: App) {

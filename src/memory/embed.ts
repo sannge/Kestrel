@@ -61,8 +61,13 @@ export class HttpEmbedder implements Embedder {
 const LOCAL_PKG = '@huggingface/transformers';
 /** bge-small-en-v1.5, quantized ONNX, at a pinned revision. Each file is checked against its SHA-256 before it is saved. */
 export const LOCAL_MODEL = {
-  repo: 'Xenova/bge-small-en-v1.5', rev: 'PIN_REV',
-  files: { 'config.json': 'PIN', 'tokenizer.json': 'PIN', 'tokenizer_config.json': 'PIN', 'onnx/model_quantized.onnx': 'PIN' } as Record<string, string>,
+  repo: 'Xenova/bge-small-en-v1.5', rev: 'ea104dacec62c0de699686887e3f920caeb4f3e3',
+  files: {
+    'config.json': 'fa73f90bf92c8cace1fbcb709626306f2bdbc9ea3e5b5f94b440df9b6aa56350',
+    'tokenizer.json': 'd241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66',
+    'tokenizer_config.json': '9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3',
+    'onnx/model_quantized.onnx': '6c9c6101a956d62dfb5e7190c538226c0c5bb9cb27b651234b6df063ee7dbfe4', // 34 MB
+  } as Record<string, string>,
 };
 
 /** Downloads the pinned model files once, refusing any whose checksum differs. Returns the folder they are in. */
@@ -92,10 +97,10 @@ export class LocalEmbedder implements Embedder {
   async embed(texts: string[]): Promise<Float32Array[]> {
     if (!this.#pipe) {
       this.#pipe = (async () => {
-      await fetchLocalModel(this.#cache);
-      const t = await import(LOCAL_PKG as string);
-      Object.assign(t.env, { allowRemoteModels: false, allowLocalModels: true, localModelPath: this.#cache, useBrowserCache: false, useFSCache: false });
-      return t.pipeline('feature-extraction', LOCAL_MODEL.repo, { dtype: 'q8' });
+        await fetchLocalModel(this.#cache);
+        const t = await import(LOCAL_PKG as string);
+        Object.assign(t.env, { allowRemoteModels: false, allowLocalModels: true, localModelPath: this.#cache, useBrowserCache: false, useFSCache: false });
+        return t.pipeline('feature-extraction', LOCAL_MODEL.repo, { dtype: 'q8' });
       })();
       this.#pipe.catch(() => (this.#pipe = undefined)); // a failed download is retried next time
     }

@@ -13,14 +13,19 @@ Kestrel runs AI models that can act on your computer, so it assumes the model ca
 | Another program or website driving Kestrel | The server listens on 127.0.0.1 only, needs a per-launch token (HttpOnly, SameSite=Strict cookie), checks the Host header and the Origin of every write, and serves a strict CSP. The MCP endpoint needs its own per-launch bearer token and only answers while a turn is running. |
 | A brain using its own tools | Claude Code runs with no built-in tools, no settings files and only Kestrel's MCP server; any other tool is denied. Codex runs with its shell, patch, browser and web tools switched off, in a read-only sandbox, with your other MCP servers disabled; if it starts one of its own tools anyway, the run is stopped. |
 | Keys ending up where they shouldn't | API keys live in the macOS Keychain, Windows DPAPI or the Linux Secret Service, travel on stdin, and are stripped from the environment of every command. Facts that look like keys, passwords or card numbers are refused by memory. |
+| A fake sign-in page | Settings starts each provider's own sign-in and opens only https pages on claude.ai, claude.com, anthropic.com, openai.com or chatgpt.com. The logins stay in the providers' own stores; Kestrel only asks whether you're signed in. |
+| Another program opening or driving the app | A second launch can only ask the running copy for a window, using a random key kept in a file only you can read (`instance.json`, mode 0600). Every other route still needs the per-launch cookie. |
+| A tampered embedding model | The built-in model is pinned to one revision and every file is checked against its SHA-256 before it's saved; it then loads from disk only, never from the network. A file that doesn't match is never used. |
+| A tool rewriting Kestrel itself | The installed app (`~/Applications/Kestrel.app`, `%LOCALAPPDATA%\Programs`) and Kestrel's data folder are on the no-write list, so a tool step can't change the code that checks it. |
 | Covering tracks | Every check and result is written to a hash-chained log in Kestrel's own folder, which tools can't write to. `npm start -- audit` finds the first edited line. |
 
 ## Limits
 
 - The shell policy is a careful static check, not a sandbox. Commands it can't follow ask you; read what you approve.
-- On macOS, keys are saved with the `security` command, so another program running as you could read them with the same command. Jarvis's signed helper is stronger here.
+- On macOS, keys are saved with the `security` command, so another program running as you could read them with the same command. A signed helper would be stronger.
 - The Codex safeguards rely on Codex's own feature switches, which OpenAI can change. Kestrel stops a run that shows its own tools, but that check happens as the step starts.
 - Anything you approve runs with your permissions.
+- The installers aren't code-signed, and they download the latest code from GitHub over https. Read `install/install.sh` or `install/install.ps1` before you run them if you want to see what they do.
 
 ## Reporting
 
