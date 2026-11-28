@@ -210,3 +210,20 @@ jobs:
           path: docs/screenshots
       - name: Print the screenshots (base64), for environments that can read logs but not artifacts
         run: for f in docs/screenshots/*.png; do echo "PNG $(basename "$f") $(sha256sum "$f" | cut -c1-64)"; base64 -w 8000 "$f" | sed 's/^/B64 /'; done
+
+  # The README's recording of the marks Kestrel puts on a real Mac screen (the buddy, rings, boxes, arrows, the pointer).
+  overlay:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: KESTREL_STRICT=1 sh native/mac/build.sh && node --disable-warning=ExperimentalWarning scripts/overlay-demo.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overlay
+          path: docs/screenshots/overlay-frames
+      - name: Print the frames (base64), for environments that can read logs but not artifacts
+        run: for f in docs/screenshots/overlay-frames/*; do echo "PNG $(basename "$f") $(shasum -a 256 "$f" | cut -c1-64)"; base64 -b 8000 -i "$f" | sed 's/^/B64 /'; done

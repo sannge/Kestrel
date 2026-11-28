@@ -51,7 +51,7 @@ export class Helper extends EventEmitter {
   #spawn(): ChildProcess {
     if (this.#proc) return this.#proc;
     if (!this.installed) throw new Error("Screen control isn't installed on this computer (it needs the Mac or Windows app).");
-    const p = (this.#proc = spawn(this.file, this.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }));
+    const p = (this.#proc = spawn(this.file, this.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, KESTREL_DEMO_CAPTURE: undefined } }));
     readline.createInterface({ input: p.stdout! }).on('line', (l) => this.#line(l));
     p.stdin!.on('error', () => {});
     const gone = () => {

@@ -5,6 +5,8 @@
 import AppKit
 
 let ACCENT = NSColor(srgbRed: 0.145, green: 0.49, blue: 0.878, alpha: 1) // #257de0
+// Only the README recording (scripts/overlay-demo.ts) sets this; Kestrel removes it before it starts the helper.
+let SHARING: NSWindow.SharingType = ProcessInfo.processInfo.environment["KESTREL_DEMO_CAPTURE"] == "1" ? .readOnly : .none
 
 final class Canvas: NSView {
   var origin = CGPoint.zero, shapes: [[String: Any]] = [], dot: CGPoint?, label = ""
@@ -59,7 +61,7 @@ final class Canvas: NSView {
     layers = NSScreen.screens.map { screen in
       let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
       w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false; w.ignoresMouseEvents = true; w.isReleasedWhenClosed = false
-      w.level = .screenSaver; w.sharingType = .none; w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+      w.level = .screenSaver; w.sharingType = SHARING; w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
       let c = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
       c.origin = CGDisplayBounds(id).origin
