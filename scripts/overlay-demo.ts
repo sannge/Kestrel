@@ -23,7 +23,7 @@ button{font:inherit;padding:10px 26px;border-radius:9px;border:0;background:#1f6
 .ghost{background:#e6e9ef;color:#1d2433}</style>
 <div class="card"><h1>Invoice 1042 for Harbor Studio</h1><div class="muted">To: accounts@harbor.example &middot; <span id="due">Due 12 December</span></div>
 <table><tr><td>Website redesign</td><td>$980.00</td></tr><tr><td>Hosting, one year</td><td>$180.00</td></tr><tr><td>Domain renewal</td><td>$80.00</td></tr>
-<tr id="total"><td>Total</td><td>$1,240.00</td></tr></table>
+<tr id="total"><td>Total</td><td><span id="amount">$1,240.00</span></td></tr></table>
 <p class="muted">Thanks for the work this quarter. Let me know if anything looks off.</p>
 <div class="row"><button class="ghost">Save draft</button><button id="send">Send</button></div></div>`);
 
@@ -40,7 +40,7 @@ await new Promise((r) => (ws.onopen = r));
 const rects = await new Promise<Record<'total' | 'due' | 'send' | 'card', { x: number; y: number; w: number; h: number }>>((r) => {
   ws.onmessage = (m) => r(JSON.parse(JSON.parse(String(m.data)).result.result.value));
   ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `JSON.stringify(Object.fromEntries(['total', 'due', 'send', 'card'].map((id) => {
-    const b = (id === 'total' ? document.querySelector('#total td:last-child') : document.getElementById(id) ?? document.querySelector('.' + id)).getBoundingClientRect();
+    const b = (document.getElementById(id === 'total' ? 'amount' : id) ?? document.querySelector('.' + id)).getBoundingClientRect();
     const ox = screenX + (outerWidth - innerWidth) / 2, oy = screenY + outerHeight - innerHeight;
     return [id, { x: ox + b.x, y: oy + b.y, w: b.width, h: b.height }];
   })))` } }));
@@ -51,7 +51,7 @@ console.log('rects', JSON.stringify(rects));
 // The helper, with its marks allowed into pictures for this recording only.
 const helper = spawn(process.argv[2] ?? 'native/bin/kestrel-helper', [], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, KESTREL_DEMO_CAPTURE: '1' } });
 const answers = new Map<number, () => void>();
-readline.createInterface({ input: helper.stdout! }).on('line', (l) => { try { answers.get(JSON.parse(l).id)?.(); } catch { /* an event */ } });
+readline.createInterface({ input: helper.stdout! }).on('line', (l) => { console.log('helper:', l.slice(0, 200)); try { answers.get(JSON.parse(l).id)?.(); } catch { /* not an answer */ } });
 let ids = 0;
 const call = (cmd: string, args: object = {}) => new Promise<void>((r) => { const id = ++ids; answers.set(id, r); helper.stdin!.write(`${JSON.stringify({ id, cmd, ...args })}\n`); });
 
@@ -76,19 +76,21 @@ try {
     const t = i / 14, x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t + Math.sin(t * Math.PI) * 90;
     mouse(x, y); await sleep(90); frame(110);
   }
-  // 2. It marks what matters: the total ringed, the due date underlined.
+  // 2. It marks what matters: the total ringed, then it points at the due date.
   await call('buddy', { on: true, text: 'Checking the total' });
-  await call('draw', { seconds: 30, shapes: [{ kind: 'circle', x: total.x - 10, y: total.y - 6, w: total.w + 20, h: total.h + 12, text: 'Adds up: $1,240' }] }); await hold(3, 400);
+  const ring = { kind: 'circle', x: total.x - 8, y: total.y - 6, w: total.w + 16, h: total.h + 12, text: 'Adds up: $1,240' };
+  await call('draw', { seconds: 30, shapes: [ring] }); await hold(3, 400);
+  await call('draw', { seconds: 30, shapes: [ring, { kind: 'underline', x: due.x, y: due.y + due.h + 2, w: due.w, h: 0, text: '' }] });
+  await call('point', { x: due.x + due.w + 8, y: due.y + due.h / 2, label: 'Due in two weeks', seconds: 3 });
+  for (let i = 0; i < 5; i++) { await sleep(60); frame(110); }
+  await hold(2, 500);
+  // 3. It boxes Send: sending is a step that asks first.
+  await call('buddy', { on: true, text: 'Waiting for your yes' });
   await call('draw', { seconds: 30, shapes: [
-    { kind: 'circle', x: total.x - 10, y: total.y - 6, w: total.w + 20, h: total.h + 12, text: 'Adds up: $1,240' },
-    { kind: 'underline', x: due.x, y: due.y + due.h + 3, w: due.w, h: 0, text: '' }] }); await hold(3, 400);
-  // 3. It points at Send and boxes it: Send is a step that asks first.
-  mouse(send.x - 220, send.y - 120); await sleep(300);
-  await call('draw', { seconds: 30, shapes: [
-    { kind: 'box', x: send.x - 8, y: send.y - 8, w: send.w + 16, h: send.h + 16, text: '' },
-    { kind: 'arrow', x: send.x - 170, y: send.y + send.h / 2, w: 150, h: 0, text: 'Send asks you first' }] });
-  await call('point', { ...at(send), label: '', seconds: 30 });
-  for (let i = 0; i < 6; i++) { await sleep(70); frame(110); }
+    { kind: 'box', x: send.x - 6, y: send.y - 6, w: send.w + 12, h: send.h + 12, text: 'Send asks you first' },
+    { kind: 'arrow', x: send.x - 90, y: send.y + send.h + 70, w: 78, h: -58, text: '' }] });
+  const end = { x: send.x - 120, y: send.y + send.h + 40 };
+  for (let i = 1; i <= 8; i++) { const t = i / 8; mouse(to.x + (end.x - to.x) * t, to.y + (end.y - to.y) * t); await sleep(90); frame(110); }
   await hold(4, 600);
   execFileSync('screencapture', ['-x', '-C', nodePath.join(tmp, 'still.png')]);
   execFileSync('sips', ['-Z', '1600', nodePath.join(tmp, 'still.png'), '--out', nodePath.join(out, 'still.png')], { stdio: 'ignore' });
