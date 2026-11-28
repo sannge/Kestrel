@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install
 irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1 | iex
 ```
 
-Kestrel appears in `~/Applications` and on the Desktop on a Mac, and in the Start menu and on the Desktop on Windows. Run the same line again to update. It takes about TBD_SIZE of disk, mostly the Claude and ChatGPT sign-in programs, which come with it so there's nothing else to install. Your notes, settings and keys are never touched by an install or an update.
+Kestrel appears in `~/Applications` and on the Desktop on a Mac, and in the Start menu and on the Desktop on Windows. Run the same line again to update. It takes about 1 GB of disk on a Mac and 1.1 GB on Windows, mostly the Claude and ChatGPT sign-in programs, which come with it so there's nothing else to install. Your notes, settings and keys are never touched by an install or an update.
 
 **Uninstall:**
 
