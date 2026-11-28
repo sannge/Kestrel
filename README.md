@@ -5,7 +5,7 @@
 ![Node 22.18+](https://img.shields.io/badge/node-22.18%2B-3c873a)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A personal AI assistant that lives on your own Mac or Windows PC. It thinks with **your Claude or ChatGPT subscription**, talks with **Gemini Live**, remembers your notes with **SQLite**, and every step it takes on your computer goes through one safety door that checks it, asks you when it's risky, and records it.
+A personal AI assistant that lives on your own Mac or Windows PC. It thinks with **your Claude or ChatGPT subscription**, a free **Gemini** key or **a model on your own computer**. It sees your screen and points at things, talks and listens, remembers your notes with **SQLite**, and every step it takes on your computer goes through one safety door that checks it, asks you when it's risky, and records it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/main-dark.png">
@@ -18,9 +18,10 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 
 | | |
 |---|---|
-| **🔑 Your own subscriptions**<br/>Sign in to Claude or ChatGPT from Settings with each provider's own page. Pick which one thinks in Settings; a Claude API key works too. | **🎙️ Talk to it**<br/>Gemini Live voice. Your key never leaves your computer: the session runs on a one-use token locked to Kestrel's tools. |
-| **🧠 Remembers your notes**<br/>Plain Markdown, indexed in SQLite by words and by meaning, with a small model that runs on your computer. | **🛡️ One safety door**<br/>Every tool call is checked. Safe steps run, risky ones ask you once, dangerous ones never run. |
-| **🧯 Leak and injection guard**<br/>Once your files are in the chat, sending anything out asks first. Once web text is in, every action asks first. | **🖥️ A real desktop app**<br/>A .dmg or .exe download, or a one-line install. An icon in Applications or the Start menu, one running copy, quits when you close it. |
+| **🔑 Your choice of brain**<br/>Your Claude or ChatGPT subscription (signed in on each provider's own page), a Claude API key, a free Gemini key, or Ollama and LM Studio on your own computer. | **👀 Sees your screen**<br/>Ask "what's this?" and it looks, points, rings and draws on the screen, and clicks or types one step at a time, asking you first. |
+| **🎙️ Talk to it**<br/>Press a key and talk: your computer's own speech, with whichever brain you chose. "Hey Kestrel" if you turn it on. Or Gemini Live. | **⌨️ Ask from anywhere**<br/>A small ask box over any app, a talk key and a show key. On a Mac, circle something to ask about just that. |
+| **🧠 Remembers your notes**<br/>Plain Markdown, indexed in SQLite by words and by meaning, with a small model that runs on your computer. Your `AGENTS.md` and skills shape every chat. | **🧩 Your own tools**<br/>Add MCP servers in `mcp.json`, keep how-tos as skills, and set reminders and scheduled tasks. All of it goes through the same door. |
+| **🛡️ One safety door**<br/>Every tool call is checked. Safe steps run, risky ones ask you once, dangerous ones never run. Once your files are in the chat, sending anything out asks first; once web text is in, every action asks first. | **🖥️ A real desktop app**<br/>A .dmg or .exe download, or a one-line install. It waits in the menu bar or notification area, can open when you log in, and runs one copy. |
 
 ## Install
 
@@ -71,14 +72,60 @@ Open **Settings** (the gear at the top). No terminal needed.
 
 | Row | What it does |
 |---|---|
-| **Thinks with** | Your Claude subscription, your ChatGPT subscription, or a Claude API key. Every choice uses the same safety door. |
+| **Thinks with** | Your Claude subscription, your ChatGPT subscription, a Claude API key, Gemini, or a model on your computer. Every choice uses the same safety door. |
+| **A model on this computer** | The address of Ollama or LM Studio (`http://127.0.0.1:11434/v1` for Ollama) and a model that can use tools, such as `qwen3`. **Test** checks the server has it. Pick one that can see pictures to use the screen. It never switches to a cloud model by itself. |
 | **Claude subscription** | **Sign in** opens Claude's own sign-in page in your browser. **Test** makes Claude read a throwaway file through Kestrel's tools and checks the answer. |
 | **ChatGPT subscription** | The same, with ChatGPT's own sign-in page. |
-| **Gemini key** | Paste it once; it goes to your system keychain and is never shown again. **Test** opens a short voice session. |
+| **Gemini key** | Free from [Google AI Studio](https://aistudio.google.com/apikey). Paste it once; it goes to your system keychain and is never shown again. It's used for Gemini as a brain and for Gemini Live voice. **Test** opens a short voice session. |
+| **Voice** | Talk with the brain you chose, using your computer's own speech, or with Gemini Live. **"Hey Kestrel"** listens hands-free; it's off until you turn it on. |
+| **Screen** | On a Mac, **Allow** asks for Screen Recording and Accessibility; turn Kestrel on in System Settings when it opens. Also the pointer buddy, and opening Kestrel when you log in. |
 | **Memory search** | Built-in model, your own embeddings server (Ollama, LM Studio), or basic. **Test** embeds one sentence. |
 | **Claude API key** | Optional, for the Claude API brain instead of a subscription. |
 
 Kestrel never sees your passwords or sign-in tokens: each provider's own program keeps the login, and Kestrel only asks whether you're signed in.
+
+<img alt="Kestrel's Settings: talking with the chosen brain and the wake word, the Mac screen permissions with both turned on, the keys, the pointer buddy and open at login" src="docs/screenshots/settings-screen.png" width="760">
+
+## On your screen
+
+| Key | Mac | Windows |
+|---|---|---|
+| Talk | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> |
+| Ask box | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> |
+| Show the window | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>S</kbd> |
+| Circle to ask | hold <kbd>⌃</kbd> <kbd>⌘</kbd> and drag | |
+
+- **The ask box** floats over whatever you're using and the answer streams into it. It never becomes the front app and never shows in screen pictures, so "what's this?" is about the app beneath it.
+- **Looking** takes one picture of the screen the pointer is on, and asks you first every time. Password apps are never looked at.
+- **Pointing and drawing** (a pointer, rings, boxes, arrows, labels) only mark your own screen, so they don't ask. They never show in screen pictures either.
+- **Clicking and typing** ask you first, one step at a time, naming what they'll touch. Terminals, System Settings, security prompts, password apps and Kestrel's own window are never touched, and if a different window comes to the front the step stops.
+- **The buddy**, a small dot by your pointer, shows what Kestrel is doing. Turn it off in Settings.
+- **Permissions on a Mac**: Settings shows whether Screen Recording and Accessibility are on, and its **Allow** buttons ask macOS for them. Windows needs none.
+
+## Your notes, tools and skills
+
+```
+Kestrel Notes/
+├── AGENTS.md          your standing notes for Kestrel, read at the start of every chat
+├── Skills/<name>/SKILL.md   how-tos any brain can follow (the same layout as Claude's skills)
+├── _raw/              source material: always read-only to Kestrel
+└── …                  everything else, searched by words and meaning
+```
+
+**Your own MCP servers** go in `mcp.json` in Kestrel's data folder (`~/Library/Application Support/Kestrel` on a Mac, `%APPDATA%\Kestrel` on Windows), in Claude's format:
+
+```jsonc
+{
+  "mcpServers": {
+    "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": { "GITHUB_TOKEN": "keychain:github" } },
+    "docs":   { "url": "https://example.com/mcp", "allow": ["search"] }
+  }
+}
+```
+
+Each of their tools asks before it runs unless you list it under `allow`, and what it sends back is treated like web text. A value written `keychain:NAME` comes from your system keychain, so keys never sit in the file. Settings lists each server and whether it connected.
+
+**Reminders and scheduled tasks**: ask "remind me at 5 to call Sam" or "every weekday at 9, sum up my inbox note". A reminder just tells you. A task runs Kestrel on its own, so setting one asks first, and while it runs any step that would need your yes is refused.
 
 ## How memory works
 
@@ -109,11 +156,15 @@ flowchart LR
   you([You]) -->|type| ui[App window<br/>127.0.0.1 only]
   you -->|talk| live[Gemini Live<br/>one-use token]
   ui --> brain{Brain}
+  you -->|keys · ask box · speech| helper[Screen helper<br/>Swift · C#]
+  helper --> ui
   brain --> claude[Claude subscription]
   brain --> gpt[ChatGPT subscription]
   brain --> api[Claude API]
-  claude & gpt & api & live -->|every tool call| door[[Session door<br/>validate · policy · taint · ask · timeout]]
-  door -->|safe / your yes| tools[files · shell · web · memory]
+  brain --> gem[Gemini]
+  brain --> local[Ollama · LM Studio]
+  claude & gpt & api & gem & local & live -->|every tool call| door[[Session door<br/>validate · policy · taint · ask · timeout]]
+  door -->|safe / your yes| tools[files · shell · web · memory · screen · your MCP servers]
   door -->|refused| no[blocked with a reason]
   door --> audit[(hash-chained<br/>audit log)]
   tools --> mem[(SQLite<br/>FTS5 + sqlite-vec)]
@@ -133,6 +184,10 @@ flowchart LR
 
 **A local web window instead of Electron.** It's the same code on Mac and Windows with no build step, and it opens in Edge or Chrome's app mode with its own profile, so no extension or other tab can see it. It's locked down like a remote site: 127.0.0.1 only, a per-launch token in an HttpOnly cookie, host and origin checks against DNS rebinding and cross-site requests, and a strict CSP with no inline scripts.
 
+**A small native helper for the screen.** Seeing, clicking, the keys, speech and the menu bar icon need the operating system's own APIs, so a short Swift program (Mac) and C# program (Windows) do only that, built at install time with the compiler the system already has. It decides nothing: it answers one JSON line at a time, and every step it's asked to take has already been through the door. Without it, Kestrel still works.
+
+**No silent cloud fallback.** If you chose a model on your computer and it isn't running, Kestrel says so rather than sending your words to a cloud model, since keeping them on the computer is why you chose it.
+
 **Subscriptions through the providers' own programs.** They handle sign-in and keep the login, so Kestrel never holds a password or token, and Kestrel's tools reach them over MCP so the policy can't be bypassed.
 
 **A bundled model with an escape hatch.** The built-in model makes paraphrase search work with no setup and no data leaving the computer. Pinning it by checksum means a changed file is refused, and the endpoint option covers anyone who wants a bigger model.
@@ -145,9 +200,11 @@ flowchart LR
 install      the one-line installers and the .exe build (the .dmg is built by install.sh)
 assets       app icons
 src/safety   the policy: paths, shell lexer and rules, web addresses, taint, approvals
-src/core     the session door, app state, Settings' connection tests
-src/tools    files, shell, web, memory
-src/brains   Claude and ChatGPT subscriptions and sign-in, Claude API, MCP bridge
+src/core     the session door, app state, talking, the ask box, Settings' connection tests
+src/tools    files, shell, web, memory, screen, skills, reminders, your MCP servers
+src/brains   Claude and ChatGPT subscriptions and sign-in, Claude API, Gemini and local models, MCP bridge
+src/screen   the link to the native screen helper
+native       the screen helper: Swift for the Mac, C# for Windows
 src/memory   SQLite index over Markdown notes, embedding models
 src/audit    hash-chained log
 src/server   local server, app window, single running copy, Gemini Live tokens
@@ -168,9 +225,7 @@ npm run bench:memory -- --builtin
 npm run check:live   # the same checks as the Test buttons, from a terminal
 ```
 
-CI runs the tests three times over on Windows, macOS and Linux with Node 22.18 and 24, plus the installers, the built-in model benchmark and the screenshots above.
-
-Not in Kestrel yet: skills, screen control and connecting your own MCP servers.
+CI runs the tests three times over on Windows, macOS and Linux with Node 22.18 and 24, builds the screen helper on a Mac and on Windows and drives it there (a look, a point, a drawing, the box, speech), and runs the installers, the built-in model benchmark and the screenshots above.
 
 See [SECURITY.md](SECURITY.md) for what Kestrel protects against and what it doesn't.
 

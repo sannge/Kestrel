@@ -17,6 +17,9 @@ Kestrel runs AI models that can act on your computer, so it assumes the model ca
 | Another program opening or driving the app | A second launch can only ask the running copy for a window, using a random key kept in a file only you can read (`instance.json`, mode 0600). Every other route still needs the per-launch cookie. |
 | A tampered embedding model | The built-in model is pinned to one revision and every file is checked against its SHA-256 before it's saved; it then loads from disk only, never from the network. A file that doesn't match is never used. |
 | A tool rewriting Kestrel itself | The installed app (`Kestrel.app`, `%LOCALAPPDATA%\Programs`) and Kestrel's data folder are on the no-write list, so a tool step can't change the code that checks it. |
+| A brain misusing the screen | Every look, click and keystroke asks you first and names what it touches. Password apps are never looked at; terminals, System Settings, security prompts and Kestrel's own window are never clicked or typed in; password boxes are yours to fill; and if another window comes to the front, the step is not done. What was on the screen is marked untrusted, like web text. The screen helper decides nothing itself, and Kestrel's own marks and the ask box never show in screen pictures. |
+| Your own tool servers | Each tool from `mcp.json` asks before it runs unless you list it under `allow`, counts as sending data out, and its reply is marked untrusted. Their keys come from the keychain, never the file. |
+| A local model sending your words elsewhere | If a model on your computer is chosen and isn't running, Kestrel shows an error; it never falls back to a cloud model by itself. |
 | Covering tracks | Every check and result is written to a hash-chained log in Kestrel's own folder, which tools can't write to. `npm start -- audit` finds the first edited line. |
 
 ## Limits
@@ -25,6 +28,8 @@ Kestrel runs AI models that can act on your computer, so it assumes the model ca
 - On macOS, keys are saved with the `security` command, so another program running as you could read them with the same command. A signed helper would be stronger.
 - The Codex safeguards rely on Codex's own feature switches, which OpenAI can change. Kestrel stops a run that shows its own tools, but that check happens as the step starts.
 - Anything you approve runs with your permissions.
+- A model on your computer is only as private as the server you point it at: an address on another machine sends your words there.
+- The talk and wake-word listening use your computer's own speech recognition; on a Mac it runs on the device when the Mac supports that.
 - The installers and the `.dmg` and `.exe` aren't code-signed (the Mac app is only ad-hoc signed), so your computer can't confirm who made them. The one-line installers download the latest code from GitHub over https, and each release lists SHA-256 checksums. Read `install/install.sh` or `install/install.ps1` before you run them if you want to see what they do.
 
 ## Reporting

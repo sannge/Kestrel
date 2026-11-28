@@ -1,5 +1,5 @@
 // A stand-in for the native screen helper, speaking the same protocol: a 1000×500 screen at 2× (so the picture is
-// 500×250), Mail in front with a Send button and a password box. Steps it takes are written to FAKE_HELPER_LOG.
+// 500×250), Mail in front with a Send button and a password box. Steps it takes are written to FAKE_HELPER_LOG; it presses the talk key at start unless FAKE_QUIET is set.
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -8,7 +8,7 @@ let front = { name: process.env.FAKE_FRONT ?? 'Mail', id: 'com.apple.mail', pid:
 const out = (m: object) => process.stdout.write(`${JSON.stringify(m)}\n`);
 readline.createInterface({ input: process.stdin }).on('line', (l) => {
   const m = JSON.parse(l), ok = (result: object = {}) => out({ id: m.id, ok: true, result }), fail = (error: string) => out({ id: m.id, ok: false, error });
-  if (m.cmd === 'hello') { ok({ screen: true, control: true, platform: 'fake', talkKey: 'ctrl+alt+space' }); out({ event: 'talk' }); return; }
+  if (m.cmd === 'hello') { ok({ screen: true, control: true, platform: process.env.FAKE_PLATFORM ?? 'fake', talkKey: 'ctrl+alt+space' }); if (!process.env.FAKE_QUIET) out({ event: 'talk' }); return; }
   if (m.cmd === 'front') return ok(front);
   if (m.cmd === 'look') return ok({ image: Buffer.from('jpeg').toString('base64'), mime: 'image/jpeg', width: 500, height: 250, origin: [100, 0], scale: 2, app: front,
     controls: m.controls ? [{ ref: 'r1', role: 'button', label: 'Send', frame: [300, 100, 100, 40] }, { ref: 'r2', role: 'text box', label: 'Password', frame: [300, 200, 200, 30], secure: true }] : [] });

@@ -17,8 +17,12 @@ fs.writeFileSync(nodePath.join(process.env.KESTREL_HOME, 'settings.json'), JSON.
 
 const { App } = await import('../src/core/app.ts');
 const { startServer } = await import('../src/server/http.ts');
-const app = new App(), srv = await startServer(app, 0);
-await app.syncMemory();
+const { Helper } = await import('../src/screen/helper.ts');
+// The screen helper is native (Mac or Windows); the test stand-in answers for it here, as a Mac with both permissions on.
+Object.assign(process.env, { FAKE_PLATFORM: 'mac', FAKE_QUIET: '1' });
+const helper = new Helper(process.execPath, ['--disable-warning=ExperimentalWarning', nodePath.join(import.meta.dirname, '..', 'test', 'fixtures', 'fake-helper.ts')]);
+const app = new App(undefined, helper), srv = await startServer(app, 0);
+await Promise.all([app.syncMemory(), app.startScreen()]);
 
 const profile = nodePath.join(home, 'chrome');
 const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
@@ -58,6 +62,7 @@ if (process.env.AUDIT_HTML) {
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await sleep(500); await shot('main-dark');
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 await js(`document.querySelector('#open-settings').click()`); await sleep(6000); await shot('settings');
+await js(`document.querySelector('#voice-set').scrollIntoView({ block: 'start' })`); await sleep(500); await shot('settings-screen');
 
 ws.close(); chrome.kill(); app.close(); await srv.close();
 fs.rmSync(home, { recursive: true, force: true });
