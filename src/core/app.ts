@@ -45,8 +45,11 @@ export class App {
   #sync: Promise<void> | null = null;
   async #syncOnce(): Promise<void> {
     try { await this.memory.sync(); } catch (e) {
-      if (this.memory.embedder instanceof HashEmbedder) throw e;
-      this.reloadMemory(true); await this.memory.sync();
+      // Only a model that can't embed falls back; a missing folder or a database error is reported as it is.
+      if (this.memory.embedder instanceof HashEmbedder || await this.memory.embedder.embed(['ok']).then(() => true, () => false)) throw e;
+      const old = this.memory; // swap in place: the chat and a running turn carry on
+      this.memory = this.session.memory = this.#openMemory(new HashEmbedder()); old.close();
+      await this.memory.sync();
       this.emit({ type: 'status', text: `The embedding model couldn't load (${(e as Error).message.slice(0, 120)}), so memory is using basic search for now.` });
     }
   }
@@ -90,7 +93,9 @@ export class App {
     } catch (e) { if (!turn.signal.aborted) this.emit({ type: 'error', message: (e as Error).message }); }
     finally { this.#turn = null; this.emit({ type: 'turn', running: false, brain: label }); }
   }
-  stop() { this.#turn?.abort(); this.session.approvals.cancelAll(); }
+  /** Voice mode's tool calls: Stop and New chat end them, as they end a typed turn. */
+  live: { session: Session; stop: AbortController } | null = null;
+  stop() { this.#turn?.abort(); this.live?.stop.abort(); this.live = null; this.session.approvals.cancelAll(); }
   /** A new chat: the brains forget, and the taint starts clean because nothing is in the conversation any more. */
   reset() { this.stop(); for (const b of this.#brains.values()) b.reset(); this.session = this.#newSession(); this.emit({ type: 'taint', private: [], untrusted: [] }); }
   close() { this.stop(); this.memory.close(); }

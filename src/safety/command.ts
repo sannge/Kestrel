@@ -17,7 +17,7 @@ const SINKS = /^(\/dev\/(null|stdout|stderr|tty)|nul|\$null)$/i;
 function expandHome(w: Word, home: string): Word {
   if (!w.vars) return w;
   const v = w.v.replace(/\$\{HOME\}|\$HOME\b|%USERPROFILE%|%HOMEPATH%|\$env:USERPROFILE|\$env:HOME/gi, slash(home));
-  return { ...w, v, vars: /\$[\w{(]|%\w+%|![\w]+!/.test(v) };
+  return { ...w, v, vars: /\$[\w{(]|%\w+%|![\w]+!|\{[^{}]*(,|\.\.)[^{}]*\}/.test(v) }; // a{b,c} stays unknown
 }
 
 export function classifyCommand(cmd: string, home: string, opts: CommandOpts = {}, depth = 0): Verdict {
@@ -43,7 +43,7 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   while (words[0] && !words[0].quoted && FLOW.has(words[0].v)) { out.push(ask('That is a loop or condition: each step asks.')); words = words.slice(1); }
   while (words[0] && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push(ask(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
   // Look through wrappers (env, nohup, timeout 5, xargs ...) to the program that really runs.
-  while (words[0] && WRAPPERS.has(progName(words[0].v))) {
+  while (words[0] && !/[\\/]/.test(words[0].v) && WRAPPERS.has(progName(words[0].v))) {
     const name = progName(words[0].v);
     words = words.slice(1);
     if (name === 'env' && !words.length) break;
@@ -57,6 +57,7 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   if (!words.length) return worst(...out);
   const head = words[0] as Word;
   if (head.vars || head.subst || head.glob) return worst(...out, ask("I can't tell which program that runs."));
+  if (/[\\/]/.test(head.v)) return worst(...out, ask(`That runs ${head.v} by its path, not a program I know.`));
   const name = progName(head.v), args = words.slice(1);
   const rule = programRule(name, args, part, ctx), ro = ctx.opts.readOnly ?? [];
   out.push(rule, ...argPaths(name, args, ctx));

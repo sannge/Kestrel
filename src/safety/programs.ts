@@ -24,7 +24,7 @@ export const LOOK = new Set([
   'paste', 'strings', 'otool', 'nm', 'pgrep', 'pstree',
 ]);
 /** Programs that read the files they're given, so a secret named on the line is a secret read. */
-export const READS_ARGS_NOT = new Set(['echo', 'printf', 'which', 'whereis', 'type', 'man', 'date', 'seq', 'yes', 'sleep', 'test', '[', 'pgrep', 'mdfind', 'cd']);
+export const READS_ARGS_NOT = new Set(['echo', 'printf', 'which', 'whereis', 'type', 'man', 'seq', 'yes', 'sleep', 'test', '[', 'pgrep', 'mdfind', 'cd']);
 /** Always walks a whole tree. */
 export const ALWAYS_RECURSIVE = new Set(['find', 'fd', 'du', 'tree', 'rg', 'ag', 'mdfind']);
 export const DELETERS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'del', 'erase', 'rd', 'remove-item', 'ri']);
@@ -39,7 +39,7 @@ export const GIT_LOOK = new Set(['status', 'log', 'branch', 'tag', 'remote', 're
 export const CHANGING_FLAGS: Record<string, RegExp> = {
   find: /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/,
   fd: /^(-x|-X|--exec|--exec-batch)$/,
-  sort: /^(-o|--output(=.*)?)$/,
+  sort: /^(-o|--output(=.*)?|--compress-program(=.*)?)$/,
   tree: /^-o$/,
   xxd: /^-r$/,
   man: /^(-P|--pager(=.*)?|-H|--html(=.*)?)$/,

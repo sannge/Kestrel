@@ -48,8 +48,12 @@ test('launch token, host check, same-origin writes and security headers', async 
   assert.equal((await req(`${srv.url}/api/settings`, { method: 'POST', headers: { cookie, origin: srv.url }, body: { notesDir: '' } })).status, 500, 'an empty notes folder is refused');
   assert.equal(app.settings.notesDir, nodePath.join(dir, 'notes'), 'and nothing changed');
   assert.equal((await req(`${srv.url}/mcp`, { method: 'POST', headers: { authorization: 'Bearer nope' }, body: {} })).status, 409, 'no turn, no tools');
-  const tool = JSON.parse((await req(`${srv.url}/api/live/tool`, { method: 'POST', headers: { cookie, origin: srv.url }, body: { name: 'read_file', args: { path: '~/.ssh/id_rsa' } } })).text);
-  assert.match(tool.text, /^Blocked/, 'voice tool calls go through the same door');
+  const live = () => req(`${srv.url}/api/live/tool`, { method: 'POST', headers: { cookie, origin: srv.url }, body: { name: 'read_file', args: { path: '~/.ssh/id_rsa' } } });
+  assert.equal((await live()).status, 409, 'no voice session, no voice tools');
+  app.live = { session: app.session, stop: new AbortController() };
+  assert.match(JSON.parse((await live()).text).text, /^Blocked/, 'voice tool calls go through the same door');
+  app.reset();
+  assert.equal((await live()).status, 409, 'New chat ends the voice session\'s tools');
 });
 
 test('every web file parses', async () => {

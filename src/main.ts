@@ -37,7 +37,7 @@ if (cmd === 'audit') {
 } else if (cmd === 'key' && (arg === 'anthropic' || arg === 'gemini')) {
   setSecret(`${arg}_api_key`, (await readHidden(`Paste your ${arg === 'gemini' ? 'Gemini' : 'Anthropic'} API key (hidden): `)).trim());
   console.log('Saved in your system keychain.');
-} else if (cmd !== '--no-open' && await showRunning(dataDir())) {
+} else if (await showRunning(dataDir())) { // one Kestrel at a time, so one writer for the audit log
   console.log('Kestrel is already running: opened its window.');
 } else if (cmd === 'launch') {
   startDetached(dataDir(), process.argv[1]!);

@@ -30,7 +30,7 @@ const PRIVATE = [
 ];
 /** Writing here could make something run later on its own, or change how the system or this app behaves. */
 const NO_WRITE = [
-  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc)$/,
+  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc|bash_aliases)$/, /(^|\/)\.git\/(config|hooks)(\/|$)/,
   /(^|\/)\.config\/(fish|autostart|autostart-scripts|systemd|environment\.d|git|plasma-workspace\/(env|shutdown))(\/|$)/,
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.(desktop|app|plist|lnk|url|scr)(\/|$)/,
   /(^|\/)library\/(launchagents|launchdaemons|startupitems|preferences|keychains|application support\/com\.apple)(\/|$)/,
@@ -43,8 +43,11 @@ const SYSTEM = /^\/(system|usr|bin|sbin|etc|private\/(etc|var)|library|applicati
 export function resolvePath(p: string, home: string, cwd = home): string {
   const s = trimWin(slash(p).trim()), h = slash(home), c = slash(cwd);
   const abs = s === '~' ? h : s.startsWith('~/') ? posix.join(h, s.slice(2)) : isAbs(s) ? s : posix.join(c, s);
-  return posix.normalize(abs).replace(/(.)\/$/, '$1');
+  return (isUnc(s) ? '/' : '') + posix.normalize(abs).replace(/(.)\/$/, '$1');
 }
+/** \\host\share (or //host/share): another computer, reached over SMB, which leaks the name and a login hash. */
+export const isUnc = (p: string): boolean => /^\/\/[^/]/.test(slash(p).trim());
+const UNC = (p: string) => ask(`${p} is on another computer's network share.`);
 const relTo = (abs: string, home: string): string => (abs === home ? '' : abs.startsWith(home + '/') ? abs.slice(home.length + 1) : abs);
 
 /** Where a path really leads once symlinks are followed: the deepest part that exists is resolved, the rest kept. */
@@ -106,6 +109,7 @@ export const READ_ONLY_REASON = 'That folder is read-only evidence, so nothing i
 export interface ReadOpts { recursive?: boolean; cwd?: string }
 export function checkRead(p: string, home: string, { recursive = false, cwd }: ReadOpts = {}): Verdict & { path: string } {
   const abs = resolvePath(p, home, cwd);
+  if (isUnc(abs)) return { ...UNC(p), path: abs };
   if (isSecretPath(abs, home)) return { ...block(`${p} holds passwords or keys, so I never read it.`), path: abs };
   if (isPrivatePath(abs, home)) return { ...block(`${p} is another app's private data.`), path: abs };
   if (recursive && isBroad(abs, home)) return { ...block(`Searching all of ${p || '/'} reaches into every app's data. Pick a specific folder.`), path: abs };
@@ -116,6 +120,7 @@ export interface WriteOpts { exists?: boolean; own?: string | null; readOnly?: s
 /** New files inside home (or the temp folder) are fine; overwriting asks; protected places never. */
 export function checkWrite(p: string, home: string, { exists = false, own = null, readOnly = [], cwd }: WriteOpts = {}): Verdict & { path: string } {
   const abs = resolvePath(p, home, cwd);
+  if (isUnc(abs)) return { ...UNC(p), path: abs };
   if (inReadOnly(abs, home, readOnly)) return { ...block(READ_ONLY_REASON), path: abs };
   if (isNoWritePath(abs, home)) return { ...block(`${p} is protected (keys, settings, startup files or an app), so I won't write to it.`), path: abs };
   const tmp = (a: string) => /^\/(private\/)?tmp\//.test(a);

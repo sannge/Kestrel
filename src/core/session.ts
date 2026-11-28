@@ -35,6 +35,7 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
     this.approvals = new Approvals((request) => this.emit('event', { type: 'approval', request }), o.approvalTimeoutMs);
   }
   get home() { return this.#o.home; }
+  set memory(m: Memory) { this.#o.memory = m; }
   send(e: KEvent) { this.emit('event', e); }
   /** A new user message: the step budget and the repeat guard start again; taint does not. */
   newTurn() { this.#steps = 0; this.#seen.clear(); }
@@ -45,6 +46,7 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
     const parsed = tool.schema.safeParse(raw ?? {});
     if (!parsed.success) return this.#end(id, name, raw, false, `Those arguments don't fit ${name}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'} ${i.message}`).join('; ')}`);
     const args = parsed.data, key = approvalKey(name, args);
+    if (signal.aborted) return this.#end(id, name, args, false, 'Stopped: the user pressed Stop.');
     if (++this.#steps > MAX_STEPS) return this.#end(id, name, args, false, `That's ${MAX_STEPS} steps for one message; stop and tell the user where things stand.`);
     const seen = (this.#seen.get(key) ?? 0) + 1;
     this.#seen.set(key, seen);
@@ -55,7 +57,8 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
     this.send({ type: 'tool', id, name, args, level: v.level, reason: v.reason });
     this.#o.audit.write({ kind: 'check', tool: name, args, level: v.level, reason: v.reason });
     if (v.level === 'block') return this.#end(id, name, args, false, `Blocked: ${v.reason}`);
-    if (v.level === 'ask' && !(await this.approvals.ask(name, args, v.reason))) return this.#end(id, name, args, false, 'The user said no (or did not answer), so this did not run.');
+    if (v.level === 'ask' && !(await this.approvals.ask(name, args, v.reason, signal))) return this.#end(id, name, args, false, signal.aborted ? 'Stopped: the user pressed Stop.' : 'The user said no (or did not answer), so this did not run.');
+    if (signal.aborted) return this.#end(id, name, args, false, 'Stopped: the user pressed Stop.');
 
     const timer = AbortSignal.timeout(this.#o.stepTimeoutMs ?? 150_000);
     try {

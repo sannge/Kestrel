@@ -46,7 +46,7 @@ export class CodexBrain implements Brain {
       child.on('error', (e) => reject(new Error(/ENOENT/.test(e.message) ? 'ChatGPT support is not installed yet. Open Settings to set it up.' : e.message)));
       readline.createInterface({ input: child.stdout }).on('line', (line) => {
         let e: any; try { e = JSON.parse(line); } catch { return; }
-        if (e.type === 'thread.started') this.#thread = e.thread_id;
+        if (e.type === 'thread.started' && !signal.aborted) this.#thread = e.thread_id;
         else if (e.type?.startsWith('item.') && FOREIGN.has(e.item?.type)) { child.kill(); s.send({ type: 'status', text: `ChatGPT tried to use its own ${e.item.type.replace('_', ' ')} tool, so I stopped it.` }); }
         else if (e.type === 'item.completed' && e.item?.type === 'agent_message') s.send({ type: 'text', text: `${e.item.text}\n` });
         else if (e.type === 'turn.failed' || e.type === 'error') s.send({ type: 'status', text: `ChatGPT stopped: ${e.error?.message ?? e.message}` });

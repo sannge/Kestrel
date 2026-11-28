@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import nodePath from 'node:path';
 import { ask, block, safe, worst, type Verdict } from './verdict.ts';
-import { checkWrite, inHome, inReadOnly, isBroad, isNoWritePath, READ_ONLY_REASON, realOf, resolvePath, slash } from './paths.ts';
+import { checkWrite, inHome, isUnc, inReadOnly, isBroad, isNoWritePath, READ_ONLY_REASON, realOf, resolvePath, slash } from './paths.ts';
 import type { Part, Word } from './lexer.ts';
 import { classifyCommand, readPath, type Ctx } from './command.ts';
 import * as P from './programs.ts';
@@ -20,7 +20,7 @@ export function isRecursive(name: string, args: Word[]): boolean {
 /** Which arguments name files the program reads; `null` when none do (echo, which ...). */
 export function pathArgs(name: string, args: Word[], win: boolean): Word[] | null {
   if ((P.READS_ARGS_NOT.has(name) && !(win && name === 'type')) || name === 'git' || P.SUB_LOOK[name] || P.VERSIONED.has(name) && args.every((a) => /^(-v|-V|--version|version)$/.test(a.v))) return null;
-  const pos = positionals(args, win);
+  const pos = [...positionals(args, win), ...args.filter((a) => !a.quoted && /^--?[\w-]+=./.test(a.v)).map((a) => ({ ...a, v: a.v.slice(a.v.indexOf('=') + 1) }))];
   if (name === 'find') { const i = args.findIndex((a) => !a.quoted && /^[-(!]/.test(a.v)); return (i < 0 ? args : args.slice(0, i)); }
   const patternFirst = ['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq'].includes(name) && !has(args, /^(-e|-f|--regexp|--file)/);
   return patternFirst ? pos.slice(1) : pos;
@@ -32,6 +32,7 @@ function targets(ws: Word[], ctx: Ctx, recursive: boolean): Verdict[] {
     if (w.vars || w.subst) return recursive ? block("That removes or changes a whole folder whose name I can't see.") : ask("That changes a path I can't see yet.");
     if (ctx.cwd === null && !/^([/~]|[a-z]:[\\/])/i.test(w.v)) return ask("That changes files in a folder I can't tell.");
     const abs = resolvePath(w.v, ctx.home, ctx.cwd ?? ctx.home), home = slash(ctx.home).toLowerCase(), a = abs.toLowerCase();
+    if (isUnc(abs)) return ask(`${w.v} is on another computer's network share.`);
     if (inReadOnly(abs, ctx.home, ctx.opts.readOnly)) return block(READ_ONLY_REASON);
     if (recursive && (w.glob || isBroad(abs, ctx.home) || home.startsWith(a + '/') || a === home)) return block(`That would remove or change everything in ${w.v}.`);
     if (recursive && nodePath.posix.dirname(a) === home) return block(`${w.v} is one of your main folders; I never change it all at once.`);

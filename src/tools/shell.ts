@@ -18,7 +18,7 @@ export const runCommand = defineTool({
   check: ({ command }, ctx) => classifyCommand(command, ctx.home, opts(ctx)),
   run: ({ command }, ctx) => new Promise((resolve) => {
     const [file, args] = ctx.win ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', command]] : ['/bin/sh', ['-c', command]];
-    const child = spawn(file!, args as string[], { cwd: ctx.cwd, env: cleanEnv(process.env), signal: ctx.signal, timeout: TIMEOUT_MS, windowsVerbatimArguments: ctx.win, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(file!, args as string[], { cwd: ctx.cwd, env: { ...cleanEnv(process.env), NoDefaultCurrentDirectoryInExePath: '1' }, signal: ctx.signal, timeout: TIMEOUT_MS, windowsVerbatimArguments: ctx.win, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const add = (b: Buffer) => { if (out.length < 200_000) out += b.toString('utf8'); };
     child.stdout.on('data', add); child.stderr.on('data', add);

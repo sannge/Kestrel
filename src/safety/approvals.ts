@@ -9,28 +9,32 @@ export const canonical = (v: unknown): string =>
 export const approvalKey = (tool: string, args: unknown): string => createHash('sha256').update(`${tool}\n${canonical(args)}`).digest('hex');
 
 export class Approvals {
-  readonly #pending = new Map<string, { key: string; done: (yes: boolean) => void }>();
+  readonly #pending = new Map<string, { request: ApprovalRequest; done: (yes: boolean) => void }>();
   readonly #onAsk: (r: ApprovalRequest) => void;
   readonly #timeoutMs: number;
   constructor(onAsk: (r: ApprovalRequest) => void, timeoutMs = 5 * 60_000) { this.#onAsk = onAsk; this.#timeoutMs = timeoutMs; }
 
-  /** Resolves true only on an explicit yes for exactly this step; no answer in time is a no. */
-  ask(tool: string, args: unknown, reason: string): Promise<boolean> {
-    const id = randomUUID(), key = approvalKey(tool, args);
+  /** Resolves true only on an explicit yes for exactly this step; no answer in time, or Stop, is a no. */
+  ask(tool: string, args: unknown, reason: string, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return Promise.resolve(false);
+    const request = { id: randomUUID(), key: approvalKey(tool, args), tool, args, reason }, stop = () => this.#settle(request.id, false);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => this.#settle(id, false), this.#timeoutMs);
-      this.#pending.set(id, { key, done: (yes) => { clearTimeout(timer); resolve(yes); } });
-      this.#onAsk({ id, key, tool, args, reason });
+      const timer = setTimeout(stop, this.#timeoutMs);
+      signal?.addEventListener('abort', stop, { once: true });
+      this.#pending.set(request.id, { request, done: (yes) => { clearTimeout(timer); signal?.removeEventListener('abort', stop); resolve(yes); } });
+      this.#onAsk(request);
     });
   }
   /** The answer must name the request and the step it was shown; anything else is ignored. */
   answer(id: string, key: string, yes: boolean): boolean {
     const p = this.#pending.get(id);
-    if (!p || p.key !== key) return false;
+    if (!p || p.request.key !== key) return false;
     this.#settle(id, yes);
     return true;
   }
   cancelAll(): void { for (const id of [...this.#pending.keys()]) this.#settle(id, false); }
   get waiting(): number { return this.#pending.size; }
+  /** What still waits for an answer, so a reloaded window can show it again. */
+  get pending(): ApprovalRequest[] { return [...this.#pending.values()].map((p) => p.request); }
   #settle(id: string, yes: boolean): void { const p = this.#pending.get(id); if (!p) return; this.#pending.delete(id); p.done(yes); }
 }

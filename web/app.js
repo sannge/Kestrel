@@ -56,7 +56,7 @@ function stepDone(e) {
 const settle = (card, text) => { card.classList.add('done'); card.append(el('div', 'muted small', text)); };
 function approval({ id, key, tool, args, reason }) {
   endBot();
-  const card = el('div', 'ask'), row = el('div', 'row'), yes = el('button', 'primary', 'Allow once'), no = el('button', 'ghost', 'Don’t allow');
+  const card = Object.assign(el('div', 'ask'), { id: `ask-${id}` }), row = el('div', 'row'), yes = el('button', 'primary', 'Allow once'), no = el('button', 'ghost', 'Don’t allow');
   card.append(el('h2', '', reason || `Kestrel wants to use ${tool}`), el('div', 'muted small', tool), el('pre', '', JSON.stringify(args, null, 2)), row);
   row.append(yes, no);
   const answer = async (ok) => {
@@ -95,6 +95,7 @@ async function refresh() {
   state = await api('/api/state');
   $('#brain-label').textContent = state.brains.find((b) => b.id === state.brain)?.label ?? '';
   shield(); busy(state.running);
+  for (const r of state.approvals) if (!document.getElementById(`ask-${r.id}`)) approval(r); // a reload keeps what waits for you
   $('#audit').textContent = state.audit.ok ? `Audit log: ${state.audit.lines} entries, unbroken` : `Audit log was changed at entry ${state.audit.brokenAt}`;
   $('#audit').classList.toggle('bad', !state.audit.ok);
   $('#k-anthropic').textContent = state.keys.anthropic ? 'saved' : ''; $('#k-gemini').textContent = state.keys.gemini ? 'saved' : '';
@@ -117,6 +118,7 @@ const stop = () => api('/api/stop', {}).then(() => { say('status', 'Stopped.'); 
 $('#stop').onclick = stop;
 $('#new').onclick = async () => {
   if (log.querySelector('.msg, .ask') && !confirm('Start a new chat? This one will be cleared.')) return;
+  if (voice.on) voice.stop(); // a new chat starts with nothing from the old one, voice included
   await api('/api/new', {}); log.replaceChildren(hello); $('#activity').replaceChildren(); steps.clear(); bot = null; input.focus();
 };
 $('#connect button').onclick = openSettings;
@@ -161,5 +163,6 @@ const voice = new Voice({
 });
 vbtn.onclick = () => (voice.on ? voice.stop() : voice.start().catch((e) => { voice.stop(); sayError(e.message); }));
 
-new EventSource('/api/events').onmessage = (m) => onEvent(JSON.parse(m.data));
-refresh().catch((e) => sayError(e.message));
+const events = new EventSource('/api/events');
+events.onmessage = (m) => onEvent(JSON.parse(m.data));
+events.onopen = () => refresh().catch((e) => sayError(e.message)); // first open and every reconnect: catch up on what was missed

@@ -86,12 +86,17 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           const key = getSecret('gemini_api_key') ?? process.env.GEMINI_API_KEY;
           if (!key) return send(400, { error: 'Add a Gemini API key in Settings to use voice mode.' });
           const setup = liveSetup(await pickLiveModel(key), systemPrompt(app.home), [...app.session.tools.values()]);
-          app.session.newTurn();
+          app.live?.stop.abort(); app.live = { session: app.session, stop: new AbortController() };
+          if (!app.running) app.session.newTurn();
           return send(200, { url: `${LIVE_WS}?access_token=${encodeURIComponent(await mintLiveToken(key, setup))}`, setup });
         }
         case '/api/accounts': case '/api/accounts/login': case '/api/accounts/open': case '/api/accounts/code': case '/api/accounts/cancel': case '/api/accounts/logout': case '/api/accounts/test': case '/api/accounts/embed-test':
           return send(...(await accounts(url.pathname, b)));
-        case '/api/live/tool': return send(200, await app.session.call(String(b.name), b.args ?? {}));
+        case '/api/live/tool': { // only for the chat voice mode was started in, and only until Stop or New chat
+          const live = app.live;
+          if (!live || live.session !== app.session) return send(409, { error: 'Voice mode was stopped. Start it again.' });
+          return send(200, await live.session.call(String(b.name), b.args ?? {}, live.stop.signal));
+        }
         default: return send(404, { error: 'not found' });
       }
     } catch (e) { if (!res.headersSent) send(500, { error: (e as Error).message }); }
@@ -107,7 +112,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
 
 function state(app: App) {
   return {
-    brain: app.settings.brain, running: app.running, taint: app.session.taint.state, settings: app.settings,
+    brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
     brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }],
     platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(),

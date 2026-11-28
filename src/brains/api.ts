@@ -18,12 +18,13 @@ export class ApiBrain implements Brain {
 
   async turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
     const tools = [...s.tools.values()].map((t) => ({ name: t.name, description: t.description, input_schema: jsonSchema(t) as Anthropic.Tool.InputSchema, eager_input_streaming: true }));
-    this.#messages.push({ role: 'user', content: text });
+    const messages = this.#messages; // a New chat during this turn swaps the array, so late writes land in the old one
+    messages.push({ role: 'user', content: text });
     for (let step = 0; step <= MAX_STEPS; step++) {
-      const stream = this.#client.messages.stream({ model: this.#model, max_tokens: 32_000, thinking: { type: 'adaptive' }, system: systemPrompt(s.home), tools, messages: this.#messages }, { signal });
+      const stream = this.#client.messages.stream({ model: this.#model, max_tokens: 32_000, thinking: { type: 'adaptive' }, system: systemPrompt(s.home), tools, messages }, { signal });
       stream.on('text', (t) => s.send({ type: 'text', text: t }));
       const msg = await stream.finalMessage();
-      this.#messages.push({ role: 'assistant', content: msg.content as Anthropic.ContentBlockParam[] });
+      messages.push({ role: 'assistant', content: msg.content as Anthropic.ContentBlockParam[] });
       if (msg.stop_reason === 'refusal') return s.send({ type: 'status', text: 'Claude declined to continue with this.' });
       const uses = msg.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
       if (!uses.length) return;
@@ -33,7 +34,8 @@ export class ApiBrain implements Brain {
         const r = msg.stop_reason === 'max_tokens' ? { ok: false, text: 'Your reply was cut off before this input was complete. Send it again, smaller.' } : await s.call(u.name, u.input, signal);
         results.push({ type: 'tool_result', tool_use_id: u.id, content: r.text, is_error: !r.ok });
       }
-      this.#messages.push({ role: 'user', content: results });
+      messages.push({ role: 'user', content: results });
+      if (signal.aborted) return;
     }
   }
 }

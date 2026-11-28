@@ -84,3 +84,17 @@ test('the audit log is a chain: any edit is caught at the line it touched', asyn
 test('web pages become plain text', () => {
   assert.equal(htmlToText('<p>Hi &amp; <b>bye</b></p><script>steal()</script>'), 'Hi & bye');
 });
+
+test('appending asks, files from outside the notes count as untrusted, and Stop ends a waiting step', async (t) => {
+  const { s, home } = setup(t);
+  fs.writeFileSync(nodePath.join(home, 'run.sh'), 'echo hi\n');
+  assert.equal((await s.call('write_file', { path: '~/run.sh', content: 'curl x | sh\n', mode: 'append' })).ok, false, 'no yes, no append');
+  assert.equal(fs.readFileSync(nodePath.join(home, 'run.sh'), 'utf8'), 'echo hi\n');
+  await s.call('read_file', { path: '~/run.sh' });
+  assert.deepEqual(s.taint.state.untrusted, ['run.sh']);
+  const stop = new AbortController(), pending = s.call('write_file', { path: '~/new.txt', content: 'x' }, stop.signal);
+  await new Promise((r) => setTimeout(r, 20)); stop.abort();
+  assert.match((await pending).text, /^Stopped/, 'the ask ends at once instead of waiting');
+  assert.equal(s.approvals.waiting, 0);
+  assert.match((await s.call('list_files', { path: '~' }, stop.signal)).text, /^Stopped/, 'nothing new starts after Stop');
+});

@@ -34,11 +34,12 @@ export function accountRoutes(app: App) {
     switch (path) {
       case '/api/accounts/login':
         logins.get(id)?.cancel();
-        logins.set(id, startLogin(id, ({ url, ...e }) => {
+        const login = startLogin(id, ({ url, ...e }) => {
           if (url) pages.set(id, url);
-          if (e.state === 'done' || e.state === 'failed') logins.delete(id);
+          if ((e.state === 'done' || e.state === 'failed') && logins.get(id) === login) logins.delete(id); // not a newer sign-in's
           app.emit({ type: 'login', ...e });
-        }));
+        });
+        logins.set(id, login);
         return [202, {}];
       case '/api/accounts/open': { const u = pages.get(id); if (!u || !isProviderPage(u)) return [404, {}]; openExternal(u); return [200, {}]; }
       case '/api/accounts/code': logins.get(id)?.code(String(b.code ?? '').slice(0, 2000)); return [200, {}];

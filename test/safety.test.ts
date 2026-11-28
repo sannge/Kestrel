@@ -73,3 +73,12 @@ test('a yes has to be a clear yes', () => {
   for (const y of ['yes', 'Yes please', 'ok', 'go ahead', 'sure']) assert.ok(isYes(y), y);
   for (const n of ['yes but wait', 'no', 'ok not yet', "don't", '', null, 'why']) assert.ok(!isYes(n), String(n));
 });
+
+test('review findings: hidden programs, flag paths, bash quoting and network shares ask', () => {
+  for (const c of ['seq 1 9 | sort -S 1K --compress-program=sh', './ls', 'cd repo && ./tree', "cat ~/$'.aws'/credentials", 'cat ~/.{aws,x}/credentials']) assert.equal(lv(c), 'ask', c);
+  for (const c of ['diff --from-file=~/.ssh/id_rsa /dev/null', 'date --file=~/.ssh/id_rsa']) assert.equal(lv(c), 'block', c);
+  assert.equal(lv('type \\\\secret.evil.example\\s\\x', WH, { win: true }), 'ask', 'a network share is another computer');
+  assert.equal(checkRead('\\\\host\\share\\x', WH).level, 'ask');
+  assert.equal(checkWrite('~/repo/.git/config', HOME).level, 'block', 'git config can run commands later');
+  for (const c of ['cat notes.txt', 'ls -la ~/Documents', 'date']) assert.equal(lv(c), 'safe', c);
+});
