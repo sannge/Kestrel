@@ -20,7 +20,6 @@ final class Canvas: NSView {
     s.draw(at: NSPoint(x: r.minX + 9, y: r.minY + 4))
   }
   override func draw(_ dirty: NSRect) {
-    ACCENT.setStroke()
     for s in shapes {
       let p = local(num(s["x"]) ?? 0, num(s["y"]) ?? 0), w = num(s["w"]) ?? 0, h = num(s["h"]) ?? 0, text = s["text"] as? String ?? ""
       let path = NSBezierPath(); path.lineWidth = 3; path.lineCapStyle = .round; path.lineJoinStyle = .round
@@ -34,7 +33,7 @@ final class Canvas: NSView {
         for d in [2.6, -2.6] { path.move(to: q); path.line(to: CGPoint(x: q.x + 14 * cos(a + d), y: q.y + 14 * sin(a + d))) }
       default: break
       }
-      path.stroke()
+      ACCENT.setStroke(); path.stroke() // set each time: drawing a label's text leaves the stroke colour white
       if !text.isEmpty { pill(text, at: CGPoint(x: p.x, y: max(0, p.y - 30))) }
     }
     guard let d = dot else { return }
