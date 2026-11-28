@@ -15,7 +15,7 @@ const trimWin = (p: string): string => p.replace(/[. ]+(?=\/|$)/g, (m, i: number
 const SECRET = [
   /(^|\/)\.(ssh|gnupg|aws|azure|pki|password-store|tauri|gg)(\/|$)/, /(^|\/)\.kube\/config$/, /(^|\/)\.docker\/config\.json$/,
   /(^|\/)\.(netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)$/, /(^|\/)\.config\/(gh|gcloud|op|anthropic|hub)(\/|$)/,
-  /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.json$/,
+  /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.[a-z]+$/,
   /(^|\/)jarvis\/data\/secrets\.json$/, /(^|\/)library\/(keychains|cookies)(\/|$)/, /\/(cookies|login data|web data)(-journal)?$/,
   /(^|\/)\.env(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
   /(^|\/)\.(bash|zsh|fish|python|node_repl|psql|mysql)_history$/, /(^|\/)\.zsh_sessions(\/|$)/, /(^|\/)consolehost_history\.txt$/,
@@ -34,7 +34,7 @@ const NO_WRITE = [
   /(^|\/)\.config\/(fish|autostart|autostart-scripts|systemd|environment\.d|git|plasma-workspace\/(env|shutdown))(\/|$)/,
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.(desktop|app|plist|lnk|url|scr)(\/|$)/,
   /(^|\/)library\/(launchagents|launchdaemons|startupitems|preferences|keychains|application support\/com\.apple)(\/|$)/,
-  /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)(jarvis\/(skills|data)|kestrel)(\/|$)/, /(^|\/)crontab$/, /\/start menu\/programs\/startup(\/|$)/,
+  /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)jarvis\/(skills|data)(\/|$)/, /(^|\/)(library\/application support|appdata\/roaming|\.local\/share|\.config)\/kestrel(\/|$)/, /(^|\/)crontab$/, /\/start menu\/programs\/startup(\/|$)/,
   /(^|\/)documents\/(windows)?powershell\/.*profile\.ps1$/, /^[a-z]:\/(windows|program files( \(x86\))?|programdata)(\/|$)/,
 ];
 const SYSTEM = /^\/(system|usr|bin|sbin|etc|private\/(etc|var)|library|applications|var|opt|cores|boot|dev|proc|sys|lib|lib64|root|snap)(\/|$)/;

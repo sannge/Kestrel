@@ -1,0 +1,68 @@
+// Gemini Live voice mode: mic -> Gemini (16 kHz PCM), Gemini's voice -> speakers (24 kHz), and tool calls
+// sent back through Kestrel's own door (/api/live/tool), so voice gets exactly the same checks as typing.
+const b64 = (buf) => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+export class Voice {
+  constructor({ api, onState, onLevel, onHeard, onSaid, onTurnEnd }) { Object.assign(this, { api, onState, onLevel, onHeard, onSaid, onTurnEnd }); this.ws = null; }
+  get on() { return !!this.ws; }
+
+  async start() {
+    this.onState('connecting');
+    const { url, setup } = await this.api('/api/live/start', {});
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    this.inCtx = new AudioContext({ sampleRate: 16000 });
+    this.outCtx = new AudioContext({ sampleRate: 24000 });
+    await this.inCtx.audioWorklet.addModule('/mic.js');
+    const mic = new AudioWorkletNode(this.inCtx, 'mic');
+    this.inCtx.createMediaStreamSource(this.stream).connect(mic);
+    this.playing = new Set(); this.next = 0;
+    const ws = (this.ws = new WebSocket(url));
+    ws.onopen = () => ws.send(JSON.stringify({ setup }));
+    ws.onclose = (e) => { if (this.ws === ws) { this.stop(); if (e.code !== 1000) this.onState('error', e.reason || 'Voice connection closed.'); } };
+    ws.onmessage = async (e) => this.#message(JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()));
+    mic.port.onmessage = ({ data }) => {
+      this.onLevel(data.peak);
+      if (this.ready && ws.readyState === 1) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(data.pcm), mimeType: 'audio/pcm;rate=16000' } } }));
+    };
+  }
+
+  async #message(m) {
+    if (m.setupComplete) { this.ready = true; this.onState('listening'); }
+    const c = m.serverContent;
+    if (c?.interrupted) this.#hush();
+    for (const p of c?.modelTurn?.parts ?? []) if (p.inlineData?.data) this.#play(unb64(p.inlineData.data));
+    if (c?.inputTranscription?.text) this.onHeard(c.inputTranscription.text);
+    if (c?.outputTranscription?.text) this.onSaid(c.outputTranscription.text);
+    if (c?.turnComplete) this.onTurnEnd();
+    if (m.toolCall) {
+      this.onState('working');
+      const functionResponses = [];
+      for (const f of m.toolCall.functionCalls ?? []) {
+        const r = await this.api('/api/live/tool', { name: f.name, args: f.args ?? {} }).catch((e) => ({ ok: false, text: e.message }));
+        functionResponses.push({ id: f.id, name: f.name, response: r.ok ? { output: r.text } : { error: r.text } });
+      }
+      this.ws?.send(JSON.stringify({ toolResponse: { functionResponses } }));
+      this.onState('listening');
+    }
+  }
+  #play(bytes) {
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1), buf = this.outCtx.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000;
+    const src = this.outCtx.createBufferSource();
+    src.buffer = buf; src.connect(this.outCtx.destination);
+    this.next = Math.max(this.next, this.outCtx.currentTime);
+    src.start(this.next); this.next += buf.duration;
+    this.playing.add(src); src.onended = () => this.playing.delete(src);
+  }
+  #hush() { for (const s of this.playing ?? []) s.stop(); this.playing?.clear(); this.next = 0; }
+
+  stop() {
+    const ws = this.ws; this.ws = null; this.ready = false;
+    ws?.close(1000);
+    this.#hush();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.inCtx?.close(); this.outCtx?.close();
+    this.onLevel(0); this.onState('off');
+  }
+}

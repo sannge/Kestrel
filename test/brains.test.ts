@@ -47,8 +47,8 @@ test('API brain: tool steps go through the session, and a cut-off tool input is 
 });
 
 test('Claude subscription brain: only Kestrel tools, and never an API key', async () => {
-  assert.equal((await onlyKestrel('mcp__kestrel__read_file', {}, {} as any)).behavior, 'allow');
-  for (const n of ['Bash', 'Read', 'WebFetch', 'mcp__other__x']) assert.equal((await onlyKestrel(n, {}, {} as any)).behavior, 'deny', n);
+  assert.equal((await onlyKestrel('mcp__kestrel__read_file', {}, {} as any))?.behavior, 'allow');
+  for (const n of ['Bash', 'Read', 'WebFetch', 'mcp__other__x']) assert.equal((await onlyKestrel(n, {}, {} as any))?.behavior, 'deny', n);
   assert.deepEqual(Object.keys(subscriptionEnv({ PATH: '/b', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_USE_BEDROCK: '1', HOME: '/h' })), ['PATH', 'HOME']);
 });
 

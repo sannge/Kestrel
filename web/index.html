@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><img src="/icon.svg" alt=""><span>Kestrel</span></div>
+  <nav class="brains" id="brains" aria-label="Which AI thinks"></nav>
+  <div class="bar-end">
+    <button class="icon" id="theme" title="Light or dark" aria-label="Switch theme"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+    <button class="icon" id="open-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5z"/></svg></button>
+  </div>
+</header>
+
+<main class="shell">
+  <aside class="rail left">
+    <section class="card">
+      <h2>Safety</h2>
+      <div id="shield" class="shield"></div>
+      <p class="muted small" id="audit"></p>
+    </section>
+    <section class="card grow">
+      <h2>Memory</h2>
+      <form id="mem-form" class="search"><input id="mem-q" placeholder="Search your notes" autocomplete="off"></form>
+      <ol id="mem-hits" class="hits"></ol>
+    </section>
+  </aside>
+
+  <section class="chat">
+    <div id="log" class="log" aria-live="polite">
+      <div class="hello" id="hello">
+        <div class="orb idle"><span></span></div>
+        <h1>What can I take off your plate?</h1>
+        <p class="muted">I can read and organise files, run commands, look things up and remember what matters. Risky steps wait for your yes.</p>
+        <div class="chips" id="starters"></div>
+      </div>
+    </div>
+    <form id="composer" class="composer">
+      <button type="button" class="voice" id="voice" title="Talk (Gemini Live)" aria-label="Start voice mode"><span class="ring"></span><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9z"/></svg></button>
+      <textarea id="input" rows="1" placeholder="Ask Kestrel…  (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button type="button" class="ghost" id="new" title="New chat">New</button>
+      <button type="submit" class="primary" id="send">Send</button>
+      <button type="button" class="danger hidden" id="stop">Stop</button>
+    </form>
+  </section>
+
+  <aside class="rail right">
+    <section class="card grow">
+      <h2>Activity <span class="muted small" id="brain-label"></span></h2>
+      <ol id="activity" class="activity"></ol>
+    </section>
+  </aside>
+</main>
+
+<dialog id="settings" class="sheet">
+  <form method="dialog" id="settings-form">
+    <h2>Settings</h2>
+    <label>Notes folder<input name="notesDir" autocomplete="off"></label>
+    <label>Model <span class="muted small">(blank for the default)</span><input name="model" autocomplete="off" placeholder="claude-opus-5-5"></label>
+    <fieldset>
+      <legend>Keys <span class="muted small">stored in your system keychain, never shown again</span></legend>
+      <label>Anthropic API key <span class="tag" id="k-anthropic"></span><input name="anthropic" type="password" autocomplete="off" placeholder="Only for the Claude API brain"></label>
+      <label>Gemini API key <span class="tag" id="k-gemini"></span><input name="gemini" type="password" autocomplete="off" placeholder="For voice mode"></label>
+    </fieldset>
+    <menu><button value="cancel" class="ghost">Close</button><button value="save" class="primary">Save</button></menu>
+  </form>
+</dialog>
+<div id="toasts" class="toasts"></div>
+</body>
+</html>
