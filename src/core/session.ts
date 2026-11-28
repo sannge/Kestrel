@@ -35,6 +35,7 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
     this.approvals = new Approvals((request) => this.emit('event', { type: 'approval', request }), o.approvalTimeoutMs);
   }
   get home() { return this.#o.home; }
+  get notes() { return this.#o.memory.notes; }
   set memory(m: Memory) { this.#o.memory = m; }
   send(e: KEvent) { this.emit('event', e); }
   /** A new user message: the step budget and the repeat guard start again; taint does not. */

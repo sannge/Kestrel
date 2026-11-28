@@ -36,13 +36,24 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     $('#embed-msg').textContent = r.text; $('#embed-msg').className = `small ${r.ok ? 'good' : 'bad'}`;
   };
 
+  const servers = (st) => $('#servers').replaceChildren(...(st.servers?.status ?? []).map((v) => {
+    const row = el('div', 'row'); row.append(el('b', '', v.name), el('span', `pill ${v.ok ? 'ok' : 'warn'}`, v.ok ? `${v.tools} tools` : v.error)); return row;
+  }), ...(st.servers?.status?.length ? [] : [el('div', 'small muted', 'None yet.')]));
+  const serversMsg = (t, cls = 'muted') => Object.assign($('#servers-msg'), { textContent: t, className: `small ${cls}` });
+  $('#servers-edit').onclick = () => api('/api/servers/edit', {}).then(() => serversMsg('Opened mcp.json. Save it, then press Reconnect.')).catch((e) => serversMsg(e.message, 'bad'));
+  $('#servers-reload').onclick = async () => { serversMsg('Connecting…'); try { const st = await api('/api/servers', {}); servers(st); serversMsg('Done.', 'good'); } catch (e) { serversMsg(e.message, 'bad'); } };
+  $('#mcp-key-save').onclick = async () => {
+    const name = form.mcpKeyName.value.trim().toLowerCase();
+    try { await api('/api/key', { name: `mcp_${name}`, value: form.mcpKey.value }); form.mcpKey.value = ''; serversMsg(`Saved. Write "keychain:${name}" in mcp.json.`, 'good'); } catch (e) { serversMsg(e.message, 'bad'); }
+  };
+
   $('#open-settings').onclick = async () => {
     const s = getState();
     form.brain.value = s.brain; form.notesDir.value = s.settings.notesDir; form.model.value = s.settings.model ?? ''; form.anthropic.value = form.gemini.value = form.embedKey.value = '';
     const e = s.settings.embed ?? { kind: 'builtin' };
     form.embedKind.value = e.kind; form.embedUrl.value = e.url ?? 'http://127.0.0.1:11434/v1'; form.embedModel.value = e.model ?? 'nomic-embed-text'; form.embedDim.value = e.dim ?? 768;
     $('#embed-note').textContent = e.kind === 'builtin' && !s.builtinEmbed ? 'The built-in model is not installed yet, so basic search is used.' : `In use: ${s.embedder}`;
-    embedShown(); $('#settings-err').textContent = ''; dlg.showModal();
+    embedShown(); servers(s); $('#settings-err').textContent = ''; dlg.showModal();
     const all = await api('/api/accounts', {}).catch(() => null);
     if (all) { for (const [id, r] of rows) pill(r, all[id]); $('#k-gemini').textContent = all.gemini.connected ? 'saved' : ''; }
   };

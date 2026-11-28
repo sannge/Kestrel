@@ -21,7 +21,7 @@ export class ApiBrain implements Brain {
     const messages = this.#messages; // a New chat during this turn swaps the array, so late writes land in the old one
     messages.push({ role: 'user', content: text });
     for (let step = 0; step <= MAX_STEPS; step++) {
-      const stream = this.#client.messages.stream({ model: this.#model, max_tokens: 32_000, thinking: { type: 'adaptive' }, system: systemPrompt(s.home), tools, messages }, { signal });
+      const stream = this.#client.messages.stream({ model: this.#model, max_tokens: 32_000, thinking: { type: 'adaptive' }, system: systemPrompt(s), tools, messages }, { signal });
       stream.on('text', (t) => s.send({ type: 'text', text: t }));
       const msg = await stream.finalMessage();
       messages.push({ role: 'assistant', content: msg.content as Anthropic.ContentBlockParam[] });

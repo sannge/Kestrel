@@ -92,6 +92,14 @@
       <div class="row"><button type="button" class="ghost" id="embed-test" aria-label="Test the search model">Test</button><span class="small muted" id="embed-msg" role="status"></span></div>
       <div class="small muted" id="embed-note"></div>
     </fieldset>
+    <fieldset>
+      <legend>Tool servers</legend>
+      <p class="muted small">Your own MCP servers, listed in mcp.json the way Claude lists them. Each of their tools asks before it runs unless you list it under "allow".</p>
+      <div id="servers" class="conns"></div>
+      <div class="row"><button type="button" class="ghost" id="servers-edit">Edit the list</button><button type="button" class="ghost" id="servers-reload">Reconnect</button></div>
+      <div class="row"><input name="mcpKeyName" autocomplete="off" aria-label="Key name" placeholder="Key name, e.g. github"><input name="mcpKey" type="password" autocomplete="off" aria-label="Key value" placeholder="Key (kept in your system keychain)"><button type="button" class="ghost" id="mcp-key-save">Save key</button></div>
+      <div class="small muted" id="servers-msg" role="status">In mcp.json, write "keychain:github" where the key goes.</div>
+    </fieldset>
     <p class="small bad" id="settings-err" role="alert"></p>
     <menu><button value="cancel" class="ghost">Close</button><button type="button" class="primary" id="settings-save">Save</button></menu>
   </form>

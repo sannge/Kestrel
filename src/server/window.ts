@@ -26,3 +26,9 @@ export function openExternal(url: string): void {
   const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).on('error', (e) => console.error('[kestrel] could not open a browser:', e.message)).unref();
 }
+
+/** Opens a settings file in a plain text editor (Notepad, TextEdit, or the desktop's default). */
+export function editFile(file: string): void {
+  const [cmd, args] = process.platform === 'win32' ? ['notepad.exe', [file]] : process.platform === 'darwin' ? ['open', ['-t', file]] : ['xdg-open', [file]];
+  spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).on('error', (e) => console.error('[kestrel] could not open an editor:', e.message)).unref();
+}

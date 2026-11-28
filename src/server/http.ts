@@ -6,13 +6,14 @@ import nodePath from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { App } from '../core/app.ts';
-import { setSecret, getSecret, type SecretName } from '../config/secrets.ts';
+import { setSecret, getSecret, isSecretName } from '../config/secrets.ts';
 import { cleanEmbed, cleanNotesDir, saveSettings } from '../config/dirs.ts';
 import { LocalEmbedder } from '../memory/embed.ts';
 import { systemPrompt } from '../brains/brain.ts';
 import { LIVE_WS, liveSetup, mintLiveToken, pickLiveModel } from './live.ts';
 import { verify } from '../audit/log.ts';
 import { accountRoutes } from './accounts.ts';
+import { editFile } from './window.ts';
 
 const WEB = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
@@ -67,6 +68,8 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
       switch (url.pathname) {
         case '/api/send': if (app.running) return send(409, { error: 'Still working on the last message.' }); void app.send(String(b.text ?? '').slice(0, 20_000)).catch(() => {}); return send(202);
         case '/api/stop': app.stop(); return send(200);
+        case '/api/servers/edit': if (!fs.existsSync(app.servers.file)) fs.writeFileSync(app.servers.file, '{\n  "mcpServers": {}\n}\n', { mode: 0o600 }); editFile(app.servers.file); return send(200);
+        case '/api/servers': if (app.running) return send(409, { error: 'Still working on the last message.' }); await app.startServers(); return send(200, state(app));
         case '/api/new': app.reset(); return send(200);
         case '/api/approve': return send(app.session.approvals.answer(String(b.id), String(b.key), b.yes === true) ? 200 : 410);
         case '/api/brain': if (!['claude', 'chatgpt', 'api'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
@@ -81,13 +84,14 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
           return send(200, state(app));
         }
-        case '/api/key': if (!['anthropic_api_key', 'gemini_api_key', 'embed_api_key'].includes(b.name)) return send(400); setSecret(b.name as SecretName, String(b.value ?? '').trim()); if (b.name === 'anthropic_api_key') app.forgetBrains(); return send(200, state(app));
+        case '/api/key': if (!isSecretName(b.name)) return send(400); setSecret(b.name, String(b.value ?? '').trim()); if (b.name === 'anthropic_api_key') app.forgetBrains(); return send(200, state(app));
         case '/api/live/start': {
           const key = getSecret('gemini_api_key') ?? process.env.GEMINI_API_KEY;
           if (!key) return send(400, { error: 'Add a Gemini API key in Settings to use voice mode.' });
-          const setup = liveSetup(await pickLiveModel(key), systemPrompt(app.home), [...app.session.tools.values()]);
-          app.live?.stop.abort(); app.live = { session: app.session, stop: new AbortController() };
-          if (!app.running) app.session.newTurn();
+          const handle = typeof b.handle === 'string' && /^[\w.+/=-]{1,1024}$/.test(b.handle) ? b.handle : undefined;
+          const setup = liveSetup(await pickLiveModel(key), systemPrompt(app.session), [...app.session.tools.values()], handle);
+          if (!handle || app.live?.session !== app.session) { app.live?.stop.abort(); app.live = { session: app.session, stop: new AbortController() }; }
+          if (!app.running && !handle) app.session.newTurn();
           return send(200, { url: `${LIVE_WS}?access_token=${encodeURIComponent(await mintLiveToken(key, setup))}`, setup });
         }
         case '/api/accounts': case '/api/accounts/login': case '/api/accounts/open': case '/api/accounts/code': case '/api/accounts/cancel': case '/api/accounts/logout': case '/api/accounts/test': case '/api/accounts/embed-test':
@@ -115,7 +119,7 @@ function state(app: App) {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
     brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }],
-    platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(),
+    servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(),
   };
 }
 function body(req: http.IncomingMessage): Promise<unknown> {

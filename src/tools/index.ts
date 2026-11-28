@@ -2,10 +2,13 @@
 import { z } from 'zod';
 import { listFiles, readFile, writeFile } from './files.ts';
 import { runCommand } from './shell.ts';
-import { fetchUrl } from './web.ts';
-import { remember, searchMemory } from './memory.ts';
+import { fetchUrl, webSearch } from './web.ts';
+import { forgetFact, remember, searchMemory } from './memory.ts';
+import { forgetSkill, saveSkill, useSkill } from './skills.ts';
+import { searchFiles } from './find.ts';
+import { openThing } from './open.ts';
 import type { Tool } from './tool.ts';
 
-export const TOOLS: Tool[] = [readFile, listFiles, writeFile, runCommand, fetchUrl, searchMemory, remember];
+export const TOOLS: Tool[] = [readFile, listFiles, searchFiles, writeFile, runCommand, openThing, fetchUrl, webSearch, searchMemory, remember, forgetFact, useSkill, saveSkill, forgetSkill];
 export const jsonSchema = (t: Tool) => z.toJSONSchema(t.schema, { io: 'input' }) as Record<string, unknown>;
 export type { Tool, ToolCtx } from './tool.ts';

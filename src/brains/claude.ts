@@ -33,7 +33,7 @@ export class ClaudeBrain implements Brain {
       options: {
         model: this.#model, resume: this.#resume, abortController: abort, cwd: s.home, env: subscriptionEnv(process.env),
         tools: [], mcpServers: { kestrel: server }, strictMcpConfig: true, settingSources: [], allowedTools: [...s.tools.keys()].map((n) => PREFIX + n),
-        canUseTool: onlyKestrel, permissionMode: 'default', systemPrompt: systemPrompt(s.home), includePartialMessages: true, maxTurns: MAX_STEPS,
+        canUseTool: onlyKestrel, permissionMode: 'default', systemPrompt: systemPrompt(s), includePartialMessages: true, maxTurns: MAX_STEPS,
       },
     });
     for await (const m of run) {

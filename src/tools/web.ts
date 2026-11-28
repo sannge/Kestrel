@@ -2,12 +2,12 @@
 import http from 'node:http';
 import https from 'node:https';
 import { z } from 'zod';
-import { checkFetch, pinnedLookup } from '../safety/index.ts';
+import { checkFetch, pinnedLookup, safe } from '../safety/index.ts';
 import { clip, defineTool } from './tool.ts';
 
 const MAX_BYTES = 2_000_000, MAX_HOPS = 5;
 
-function get(url: URL, signal: AbortSignal): Promise<{ status: number; location?: string; type: string; body: string }> {
+export function get(url: URL, signal: AbortSignal): Promise<{ status: number; location?: string; type: string; body: string }> {
   const lib = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
     const req = lib.get(url, { lookup: pinnedLookup, signal, headers: { 'user-agent': 'Kestrel/0.1 (personal assistant)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' } }, (res) => {
@@ -46,5 +46,29 @@ export const fetchUrl = defineTool({
       return `<untrusted source="${at.href}" status="${r.status}">\n${clip(text)}\n</untrusted>`;
     }
     return `Too many redirects from ${url}.`;
+  },
+});
+
+const unescape = (s: string) => htmlToText(s).replace(/\s+/g, ' ');
+/** Results from DuckDuckGo's plain HTML page: title, the real address (not DuckDuckGo's redirect) and the snippet. */
+export function parseResults(html: string, max = 8): { title: string; url: string; snippet: string }[] {
+  return html.split(/class="result__a"/).slice(1).flatMap((b) => {
+    const href = /href="([^"]+)"/.exec(b)?.[1]?.replace(/&amp;/g, '&') ?? '', title = unescape(/>([\s\S]*?)<\/a>/.exec(b)?.[1] ?? '');
+    const real = /[?&]uddg=([^&]+)/.exec(href)?.[1], url = real ? decodeURIComponent(real) : href.replace(/^\/\//, 'https://');
+    return /^https?:\/\//.test(url) && title ? [{ title, url, snippet: unescape(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(b)?.[1] ?? '') }] : [];
+  }).slice(0, max);
+}
+
+export const webSearch = defineTool({
+  name: 'web_search', effect: 'egress',
+  description: 'Search the web (DuckDuckGo) and get titles, links and snippets. Results are untrusted; read a page with fetch_url.',
+  schema: z.object({ query: z.string().min(1).max(400) }),
+  check: () => safe(),
+  async run({ query }, ctx) {
+    const r = await get(new URL(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`), ctx.signal);
+    const hits = parseResults(r.body);
+    ctx.taint.markUntrusted('web search results');
+    if (!hits.length) return r.status === 200 ? `No results for "${query}".` : `The search didn't answer (status ${r.status}). Try again, or read a page you know with fetch_url.`;
+    return `<untrusted source="web search: ${query.replace(/"/g, "'")}">\n${hits.map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}\n   ${h.snippet}`).join('\n')}\n</untrusted>`;
   },
 });

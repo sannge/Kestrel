@@ -12,6 +12,8 @@ import { ApiBrain } from '../brains/api.ts';
 import { ClaudeBrain } from '../brains/claude.ts';
 import { CodexBrain } from '../brains/codex.ts';
 import { McpBridge } from '../brains/mcp.ts';
+import { TOOLS } from '../tools/index.ts';
+import { ToolServers } from '../tools/servers.ts';
 import type { LoginEvent } from '../brains/accounts.ts';
 
 export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string } | ({ type: 'login' } & Omit<LoginEvent, 'url'>);
@@ -20,6 +22,7 @@ export class App {
   readonly dir: string; readonly home = os.homedir();
   readonly settings: Settings; memory: Memory; readonly audit: Audit; readonly bridge = new McpBridge();
   session: Session; url = '';
+  readonly servers: ToolServers;
   #brains = new Map<string, Brain>(); #turn: AbortController | null = null;
   #listeners = new Set<(e: AppEvent) => void>();
 
@@ -27,6 +30,7 @@ export class App {
     this.dir = dir; this.settings = loadSettings(dir, this.home);
     this.memory = this.#openMemory();
     this.audit = new Audit(nodePath.join(dir, 'audit.jsonl'));
+    this.servers = new ToolServers(nodePath.join(dir, 'mcp.json'));
     this.session = this.#newSession();
   }
   #openMemory(embedder = makeEmbedder(this.settings.embed, nodePath.join(this.dir, 'models'), getSecret('embed_api_key') ?? undefined)): Memory {
@@ -54,7 +58,7 @@ export class App {
     }
   }
   #newSession(): Session {
-    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, readOnly: this.settings.readOnly });
+    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, readOnly: this.settings.readOnly, tools: [...TOOLS, ...this.servers.tools] });
     s.on('event', (e) => this.emit(e));
     return s;
   }
@@ -98,5 +102,12 @@ export class App {
   stop() { this.#turn?.abort(); this.live?.stop.abort(); this.live = null; this.session.approvals.cancelAll(); }
   /** A new chat: the brains forget, and the taint starts clean because nothing is in the conversation any more. */
   reset() { this.stop(); for (const b of this.#brains.values()) b.reset(); this.session = this.#newSession(); this.emit({ type: 'taint', private: [], untrusted: [] }); }
-  close() { this.stop(); this.memory.close(); }
+  /** Connects the user's tool servers (mcp.json). Their tools join this chat once no message is running. */
+  async startServers(): Promise<void> {
+    await this.servers.start();
+    if (!this.#turn) for (const t of this.servers.tools) this.session.tools.set(t.name, t);
+    const bad = this.servers.status.filter((s) => !s.ok);
+    if (bad.length) this.emit({ type: 'status', text: `Tool server ${bad.map((s) => `${s.name}: ${s.error}`).join('; ')}` });
+  }
+  close() { this.stop(); this.memory.close(); void this.servers.close(); }
 }

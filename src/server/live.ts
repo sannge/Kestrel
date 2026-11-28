@@ -19,9 +19,11 @@ export async function pickLiveModel(key: string, f: typeof fetch = fetch): Promi
   return (cachedModel = best);
 }
 
-export function liveSetup(model: string, system: string, tools: Tool[]) {
+/** `handle` carries a talk on from the last connection; the sliding window keeps a long talk under the context limit. */
+export function liveSetup(model: string, system: string, tools: Tool[], handle?: string) {
   return {
     model, generationConfig: { responseModalities: ['AUDIO'] },
+    sessionResumption: handle ? { handle } : {}, contextWindowCompression: { slidingWindow: {} },
     systemInstruction: { parts: [{ text: `${system}\nYou are speaking out loud: answer in one or two short sentences.` }] },
     tools: [{ functionDeclarations: tools.map((t) => { const { $schema: _, ...schema } = jsonSchema(t); return { name: t.name, description: t.description, parametersJsonSchema: schema }; }) }],
     inputAudioTranscription: {}, outputAudioTranscription: {},

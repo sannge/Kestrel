@@ -49,7 +49,7 @@ if (cmd === 'audit') {
   const show = () => { const b = openWindow(srv.openUrl, nodePath.join(app.dir, 'window')); if (!browser || browser.exitCode !== null) browser = b; };
   const srv = await startServer(app, undefined, cmd === '--no-open' ? {} : { show, onIdle: () => void quit() });
   const forget = writeInstance(app.dir, { port: Number(new URL(srv.url).port), pid: process.pid, key: srv.launchKey });
-  await app.syncMemory().catch(() => {});
+  await Promise.all([app.syncMemory().catch(() => {}), app.startServers().catch((e) => console.error('[kestrel] tool servers:', e))]);
   console.log(`Kestrel is running at ${srv.url}  (brain: ${app.settings.brain}, notes: ${app.settings.notesDir})`);
   if (cmd === '--no-open') console.log(`Open this link to start: ${srv.openUrl}`);
   else show();
