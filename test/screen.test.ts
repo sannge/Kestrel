@@ -22,7 +22,8 @@ function setup(t: { after: (f: () => void) => void }, front = 'Mail') {
   const memory = new Memory({ dbFile: nodePath.join(home, '.k', 'm.db'), notesDir: nodePath.join(home, 'Notes'), embedder: new HashEmbedder(64) });
   const s = new Session({ home, memory, screen, audit: new Audit(nodePath.join(home, '.k', 'a.jsonl')), approvalTimeoutMs: 300, tools: SCREEN_TOOLS }), asked: string[] = [];
   s.on('event', (e: KEvent) => { if (e.type === 'approval') { asked.push(e.request.reason); s.approvals.answer(e.request.id, e.request.key, true); } });
-  const steps = () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  // The fake writes while the test reads, so a line still being written is skipped, not parsed.
+  const steps = () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
   t.after(() => { screen.close(); memory.close(); fs.rmSync(home, { recursive: true, force: true }); });
   return { s, asked, steps, screen };
 }
