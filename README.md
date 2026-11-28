@@ -9,10 +9,12 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/main-dark.png">
-  <img alt="Kestrel's window: a memory search that found the car note from the word vehicle, steps on the right, and a request to replace a note waiting for your yes" src="docs/screenshots/main.png">
+  <img alt="Kestrel's window: a memory search that found the car note from the word vehicle, steps on the right where a note edit ran in Auto and replacing a file elsewhere waits for your yes" src="docs/screenshots/main.png">
 </picture>
 
-<sub>The real app, rendered in CI with demo notes: memory search found the car note from "vehicle", a read ran straight away, and replacing a note waits for your yes.</sub>
+<sub>The real app, rendered in CI with demo notes: memory search found the car note from "vehicle", a read and a note edit ran straight away in Auto (the note was backed up first), and replacing a file outside your notes waits for your yes.</sub>
+
+New to it? Press **?** at the top of the window for the built-in guide: what Kestrel does and what to do for each feature. It's the same text as [web/guide.md](web/guide.md).
 
 ## Highlights
 
@@ -68,7 +70,7 @@ Both installers are short scripts you can read first: [install.sh](install/insta
 
 Open **Settings** (the gear at the top). No terminal needed.
 
-<img alt="Kestrel's Settings: Claude and ChatGPT sign-in with Test buttons, the Gemini key, and the memory search model" src="docs/screenshots/settings.png" width="760">
+<img alt="Kestrel's Settings: the brain it thinks with, the Permissions mode set to Auto, and Claude sign-in with a Test button" src="docs/screenshots/settings.png" width="760">
 
 | Row | What it does |
 |---|---|
@@ -83,6 +85,8 @@ Open **Settings** (the gear at the top). No terminal needed.
 | **Claude API key** | Optional, for the Claude API brain instead of a subscription. |
 
 Kestrel never sees your passwords or sign-in tokens: each provider's own program keeps the login, and Kestrel only asks whether you're signed in.
+
+<img alt="Kestrel's Settings: the notes folder, the built-in memory search model, and your own tool servers with Edit the list, Reconnect and Save key" src="docs/screenshots/settings-memory.png" width="760">
 
 <img alt="Kestrel's Settings: talking with the chosen brain and the wake word, the Mac screen permissions with both turned on, the keys, the pointer buddy and open at login" src="docs/screenshots/settings-screen.png" width="760">
 
@@ -153,6 +157,8 @@ Changing the model rebuilds the index from your notes automatically.
 ## How much it asks
 
 Pick a mode in **Settings > Permissions**. It counts from the next step.
+
+<img alt="Kestrel's built-in guide with the Permissions topic open: the four modes and what just happens, what asks first and what never runs in Auto" src="docs/screenshots/guide.png" width="760">
 
 | Mode | What happens |
 |---|---|
