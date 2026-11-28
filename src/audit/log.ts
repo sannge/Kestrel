@@ -1,0 +1,48 @@
+// Append-only audit log: one JSON line per step, each line carrying the hash of the one before it.
+// Editing, deleting or reordering any past line breaks the chain, and `verify` says exactly where.
+import fs from 'node:fs';
+import nodePath from 'node:path';
+import { createHash } from 'node:crypto';
+import { canonical } from '../safety/approvals.ts';
+
+export interface Entry { at: string; kind: string; tool?: string; args?: unknown; level?: string; reason?: string; ok?: boolean; note?: string }
+const GENESIS = '0'.repeat(64);
+const SECRETISH = /key|token|secret|pass(word)?|auth|cookie|credential/i;
+const hash = (prev: string, body: string) => createHash('sha256').update(prev + '\n' + body).digest('hex');
+
+/** Keeps the log useful without turning it into a copy of the user's files or keys. */
+export function redact(v: unknown, depth = 0): unknown {
+  if (typeof v === 'string') return v.length > 300 ? `${v.slice(0, 300)}… (${v.length} chars)` : v;
+  if (!v || typeof v !== 'object' || depth > 4) return v;
+  if (Array.isArray(v)) return v.slice(0, 50).map((x) => redact(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRETISH.test(k) ? '[redacted]' : redact(x, depth + 1)]));
+}
+
+export class Audit {
+  readonly file: string;
+  #prev: string;
+  constructor(file: string) {
+    this.file = file;
+    fs.mkdirSync(nodePath.dirname(file), { recursive: true });
+    const last = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trimEnd().split('\n').at(-1) : '';
+    this.#prev = last ? (JSON.parse(last) as { hash: string }).hash : GENESIS;
+  }
+  write(e: Omit<Entry, 'at'>): void {
+    const body = canonical({ ...redact(e) as object, at: new Date().toISOString() });
+    this.#prev = hash(this.#prev, body);
+    fs.appendFileSync(this.file, `${JSON.stringify({ body, hash: this.#prev })}\n`, { mode: 0o600 });
+  }
+}
+
+/** Walks the chain from the start: ok, or the first line that was changed, removed or added out of order. */
+export function verify(file: string): { ok: boolean; lines: number; brokenAt?: number } {
+  if (!fs.existsSync(file)) return { ok: true, lines: 0 };
+  let prev = GENESIS, n = 0;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (!line) continue;
+    n++;
+    try { const r = JSON.parse(line) as { body: string; hash: string }; if (r.hash !== hash(prev, r.body)) return { ok: false, lines: n, brokenAt: n }; prev = r.hash; }
+    catch { return { ok: false, lines: n, brokenAt: n }; }
+  }
+  return { ok: true, lines: n };
+}

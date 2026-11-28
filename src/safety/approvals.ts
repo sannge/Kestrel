@@ -19,7 +19,6 @@ export class Approvals {
     const id = randomUUID(), key = approvalKey(tool, args);
     return new Promise((resolve) => {
       const timer = setTimeout(() => this.#settle(id, false), this.#timeoutMs);
-      timer.unref?.();
       this.#pending.set(id, { key, done: (yes) => { clearTimeout(timer); resolve(yes); } });
       this.#onAsk({ id, key, tool, args, reason });
     });
