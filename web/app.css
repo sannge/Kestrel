@@ -186,3 +186,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* Settings > Screen */
 .sheet label.check { align-items: center; font-size: 14px; font-weight: 400; } .sheet label.check > input { flex-basis: auto; width: 18px; height: 18px; accent-color: var(--accent); }
 kbd { font: 600 12px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--raise); }
+
+/* The guide */
+.guide details { border-top: 1px solid var(--line); padding: var(--s3) 0; } .guide summary { cursor: pointer; font: 650 17px var(--display); }
+.guide p, .guide ul, .guide ol { margin: var(--s2) 0; } .guide li { margin: var(--s1) 0; }
+.guide table { border-collapse: collapse; font-size: 13px; } .guide th, .guide td { border-bottom: 1px solid var(--line); padding: 4px 10px; text-align: left; vertical-align: top; }
+.guide code { font: 13px var(--mono); background: var(--code); padding: 1px 5px; border-radius: 5px; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

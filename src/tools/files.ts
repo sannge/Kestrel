@@ -17,7 +17,7 @@ async function backUp(abs: string, ctx: ToolCtx): Promise<string> {
   for (const d of await fs.promises.readdir(ctx.backups)) if (d < old) await fs.promises.rm(nodePath.join(ctx.backups, d), { recursive: true, force: true });
   return ` The old version is backed up at ${to}.`;
 }
-const where = (ctx: ToolCtx) => ({ cwd: ctx.cwd, readOnly: ctx.readOnly, own: ctx.own });
+const where = (ctx: ToolCtx) => ({ cwd: ctx.cwd, readOnly: ctx.readOnly, own: ctx.own, notes: ctx.memory?.notes });
 
 export const readFile = defineTool({
   name: 'read_file', effect: 'read', description: 'Read a text file on this computer. ~ means the home folder.',

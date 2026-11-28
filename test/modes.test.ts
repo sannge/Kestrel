@@ -6,6 +6,7 @@ import os from 'node:os';
 import nodePath from 'node:path';
 import { byName, classifyCommand, decide, Taint, verdict, type Level, type Mode } from '../src/safety/index.ts';
 import { Session } from '../src/core/session.ts';
+import { repoRoot } from '../src/safety/paths.ts';
 import { Memory } from '../src/memory/store.ts';
 import { Audit } from '../src/audit/log.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
@@ -22,6 +23,12 @@ test('commands fall into tiers: looks are safe, routine work is the middle tier,
     block: ['sudo rm -rf /', 'rm -rf ~', 'diskutil eraseDisk x'],
   };
   for (const [level, cmds] of Object.entries(want)) for (const c of cmds) assert.equal(tier(c), level, c);
+});
+
+test('a Windows path is never taken for a project because Kestrel itself runs from one', () => {
+  assert.ok(fs.existsSync('.git'), 'the tests run from the Kestrel checkout');
+  assert.equal(repoRoot('C:/Users/you/Documents'), null); assert.equal(repoRoot('C:\\Users\\you'), null);
+  assert.equal(repoRoot(nodePath.join(HOME, 'proj', 'src')), nodePath.join(HOME, 'proj').replace(/\\/g, '/'));
 });
 
 test('each mode turns the tiers into run, ask or refuse, and hard blocks hold in every mode', () => {
@@ -51,10 +58,11 @@ test('outbound steps: routine calls run, likely leaks ask, keys never leave', ()
   assert.equal(byName('send_email', 'x').level, 'ask'); assert.equal(byName('list_issues', 'x').level, 'safe'); assert.equal(byName('create_note', 'x').level, 'review');
 });
 
-test('in Auto, project overwrites run with a backup, other overwrites ask, and Allow everything asks nothing', async (t) => {
+test('in Auto, note and project overwrites run with a backup, other overwrites ask, and Allow everything asks nothing', async (t) => {
   const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-auto-'))), backups = nodePath.join(home, '.k', 'backups');
   fs.mkdirSync(nodePath.join(home, 'proj', '.git'), { recursive: true });
   fs.writeFileSync(nodePath.join(home, 'proj', 'a.txt'), 'old'); fs.writeFileSync(nodePath.join(home, 'b.txt'), 'old');
+  fs.mkdirSync(nodePath.join(home, 'Notes')); fs.writeFileSync(nodePath.join(home, 'Notes', 'n.md'), 'old');
   const memory = new Memory({ dbFile: nodePath.join(home, '.k', 'm.db'), notesDir: nodePath.join(home, 'Notes'), embedder: new HashEmbedder(64) });
   let mode: Mode = 'auto';
   const audit = new Audit(nodePath.join(home, '.k', 'a.jsonl')), s = new Session({ home, memory, audit, backups, mode: () => mode, approvalTimeoutMs: 200 }), asked: string[] = [];
@@ -65,6 +73,7 @@ test('in Auto, project overwrites run with a backup, other overwrites ask, and A
   assert.equal(r.ok, true); assert.equal(asked.length, 0);
   const [day] = fs.readdirSync(backups), [kept] = fs.readdirSync(nodePath.join(backups, day!));
   assert.equal(fs.readFileSync(nodePath.join(backups, day!, kept!), 'utf8'), 'old'); assert.match(r.text, /backed up/);
+  assert.equal((await s.call('write_file', { path: '~/Notes/n.md', content: 'new', mode: 'replace' })).ok, true); assert.equal(asked.length, 0, 'a note edit runs too');
   assert.equal((await s.call('write_file', { path: '~/b.txt', content: 'new', mode: 'replace' })).ok, false); assert.match(asked[0]!, /^Overwrite b\.txt/);
   mode = 'allow';
   assert.equal((await s.call('write_file', { path: '~/b.txt', content: 'new', mode: 'replace' })).ok, true); assert.equal(asked.length, 1);

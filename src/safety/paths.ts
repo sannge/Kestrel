@@ -116,17 +116,19 @@ export function checkRead(p: string, home: string, { recursive = false, cwd }: R
   return { ...safe(), path: abs };
 }
 
-export interface WriteOpts { exists?: boolean; own?: string | null; readOnly?: string[]; cwd?: string }
+export interface WriteOpts { exists?: boolean; own?: string | null; readOnly?: string[]; cwd?: string; notes?: string }
 /** The git working tree a path is in, if any: git can bring back what changes there. */
 export function repoRoot(dir: string): string | null {
-  for (let d = dir; ; d = nodePath.posix.dirname(d)) {
+  // Stops at the root, or at a Windows drive letter: posix dirname turns 'C:' into '.', which would be the current folder.
+  for (let d = slash(dir); d.includes('/'); d = nodePath.posix.dirname(d)) {
     try { if (fs.existsSync(nodePath.join(d, '.git'))) return d; } catch { /* keep walking */ }
-    if (nodePath.posix.dirname(d) === d) return null;
+    if (nodePath.posix.dirname(d) === d) break;
   }
+  return null;
 }
 
 /** New files inside home (or the temp folder) are fine; overwriting asks, or is the middle tier in a project; protected places never. */
-export function checkWrite(p: string, home: string, { exists = false, own = null, readOnly = [], cwd }: WriteOpts = {}): Verdict & { path: string } {
+export function checkWrite(p: string, home: string, { exists = false, own = null, readOnly = [], cwd, notes }: WriteOpts = {}): Verdict & { path: string } {
   const abs = resolvePath(p, home, cwd);
   if (isUnc(abs)) return { ...UNC(p), path: abs };
   if (inReadOnly(abs, home, readOnly)) return { ...block(READ_ONLY_REASON), path: abs };
@@ -137,7 +139,7 @@ export function checkWrite(p: string, home: string, { exists = false, own = null
     const o = resolvePath(own, home), mine = [o, realOf(o)].map(fold);
     if ([abs, realOf(abs)].map(fold).every((a) => mine.some((d) => a === d || a.startsWith(d + '/')))) return { ...safe(), path: abs };
   }
-    // Overwriting in a project folder is the middle tier (backed up first, and git can undo it); anywhere else it asks.
-  const name = relTo(abs, slash(home)) || abs;
-  return { ...(!exists ? safe() : repoRoot(nodePath.posix.dirname(abs)) ? review(`Overwrite ${name} (backed up first)?`) : ask(`Overwrite ${name}?`)), path: abs };
+  // Overwriting in the notes or a project folder is the middle tier (backed up first, and git can undo a project); anywhere else it asks.
+  const name = relTo(abs, slash(home)) || abs, ns = notes ? [resolvePath(notes, home)].flatMap((d) => [d, realOf(d)]).map((d) => fold(slash(d))) : [];
+  return { ...(!exists ? safe() : [abs, realOf(abs)].map(fold).some((a) => ns.some((d) => a.startsWith(d + '/'))) || repoRoot(nodePath.posix.dirname(abs)) ? review(`Overwrite ${name} (backed up first)?`) : ask(`Overwrite ${name}?`)), path: abs };
 }

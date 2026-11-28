@@ -13,6 +13,7 @@ const notes = nodePath.join(home, 'Documents', 'Kestrel Notes'), out = nodePath.
 const corpus = JSON.parse(fs.readFileSync(new URL('../bench/memory-corpus.json', import.meta.url), 'utf8')) as { notes: Record<string, string> };
 fs.mkdirSync(notes, { recursive: true }); fs.mkdirSync(process.env.KESTREL_HOME, { recursive: true }); fs.mkdirSync(out, { recursive: true });
 for (const [id, text] of Object.entries(corpus.notes)) fs.writeFileSync(nodePath.join(notes, `${id}.md`), `# ${id.replace(/-/g, ' ')}\n\n${text}\n`);
+fs.writeFileSync(nodePath.join(home, 'Documents', 'budget.txt'), 'rent 1200\n');
 fs.writeFileSync(nodePath.join(process.env.KESTREL_HOME, 'settings.json'), JSON.stringify({ notesDir: notes, embed: { kind: 'builtin' } }));
 
 const { App } = await import('../src/core/app.ts');
@@ -45,12 +46,13 @@ const shot = async (name: string) => {
 await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 2, mobile: false });
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 await cdp('Page.navigate', { url: srv.openUrl }); await sleep(2500);
-// Real tool calls through Kestrel's door: a read runs straight away, replacing a note asks first.
+// Real tool calls through Kestrel's door in Auto: reads and a note edit just run (backed up), replacing a file elsewhere asks first.
 const tool = (name: string, args: object) => `fetch('/api/live/tool', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ name, args })}) })`;
 await js(`${tool('search_memory', { query: 'when is the car due for service' })}.then((r) => r.json())`);
 await js(`${tool('read_file', { path: '~/Documents/Kestrel Notes/car.md' })}.then((r) => r.json())`);
 void js(tool('run_command', { command: 'ls ~/Documents' }));
-void js(`${tool('write_file', { path: '~/Documents/Kestrel Notes/car.md', mode: 'replace', content: '# car\n\nOil change booked for Saturday at 9.\n' })}`);
+await js(`${tool('write_file', { path: '~/Documents/Kestrel Notes/car.md', mode: 'replace', content: '# car\n\nOil change booked for Saturday at 9.\n' })}.then((r) => r.json())`);
+void js(`${tool('write_file', { path: '~/Documents/budget.txt', mode: 'replace', content: 'rent 1250\n' })}`);
 await sleep(1500);
 await js(`document.querySelector('#mem-q').value = 'when does the vehicle need maintenance'; document.querySelector('#mem-form').requestSubmit();`);
 await sleep(1500); await shot('main');
@@ -62,7 +64,11 @@ if (process.env.AUDIT_HTML) {
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await sleep(500); await shot('main-dark');
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 await js(`document.querySelector('#open-settings').click()`); await sleep(6000); await shot('settings');
+await js(`document.querySelector('#mem-set').scrollIntoView({ block: 'start' })`); await sleep(500); await shot('settings-memory');
 await js(`document.querySelector('#voice-set').scrollIntoView({ block: 'start' })`); await sleep(500); await shot('settings-screen');
+// The built-in guide, with the permission modes opened.
+await js(`document.querySelector('#settings').close(); document.querySelector('#open-guide').click()`); await sleep(1000);
+await js(`[...document.querySelectorAll('#guide summary')].find((s) => /^Permissions/.test(s.textContent)).click()`); await sleep(500); await shot('guide');
 
 ws.close(); chrome.kill(); app.close(); await srv.close();
 fs.rmSync(home, { recursive: true, force: true });

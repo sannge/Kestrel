@@ -158,6 +158,18 @@ $('#mem-form').onsubmit = async (ev) => {
   ol.ariaBusy = 'false';
 };
 
+// The guide is one Markdown file, shown here and linked from the README; each topic is a section you open.
+const guide = async () => {
+  const body = $('#guide-body');
+  if (!body.childElementCount) {
+    const [intro, ...parts] = (await (await fetch('/guide.md')).text()).split(/^## /m);
+    body.innerHTML = markdown(intro);
+    for (const p of parts) { const [h, ...rest] = p.split('\n'), d = el('details'); d.append(el('summary', '', h)); d.insertAdjacentHTML('beforeend', markdown(rest.join('\n'))); body.append(d); }
+  }
+  $('#guide').showModal();
+};
+$('#open-guide').onclick = $('#hello-guide').onclick = () => guide().catch((e) => toast(`Couldn't open the guide: ${e.message}`));
+
 const onLogin = settings({ $, el, api, toast, getState: () => state, refresh });
 
 const theme = () => document.documentElement.dataset.theme = localStorage.getItem('theme') ?? '';
