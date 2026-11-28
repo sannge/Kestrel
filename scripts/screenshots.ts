@@ -1,18 +1,19 @@
 // Renders the real app with demo notes in headless Chrome and saves the README screenshots to docs/screenshots.
-// No keys, no sign-ins, no personal data: a throwaway home folder holds everything. Run in CI (needs Chrome):
+// No keys, no sign-ins, no personal data: a throwaway home folder holds everything. Uses the built-in model (downloads 34 MB). Run in CI (needs Chrome):
 //   CHROME=/usr/bin/google-chrome node scripts/screenshots.ts
 import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { spawn } from 'node:child_process';
 
-const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-shots-')));
+const home = nodePath.join(fs.realpathSync(os.tmpdir()), 'home', 'you'); // a plain-looking path, since Settings shows it
+fs.rmSync(home, { recursive: true, force: true });
 process.env.HOME = process.env.USERPROFILE = home; process.env.KESTREL_HOME = nodePath.join(home, '.kestrel');
 const notes = nodePath.join(home, 'Documents', 'Kestrel Notes'), out = nodePath.join(import.meta.dirname, '..', 'docs', 'screenshots');
 const corpus = JSON.parse(fs.readFileSync(new URL('../bench/memory-corpus.json', import.meta.url), 'utf8')) as { notes: Record<string, string> };
 fs.mkdirSync(notes, { recursive: true }); fs.mkdirSync(process.env.KESTREL_HOME, { recursive: true }); fs.mkdirSync(out, { recursive: true });
 for (const [id, text] of Object.entries(corpus.notes)) fs.writeFileSync(nodePath.join(notes, `${id}.md`), `# ${id.replace(/-/g, ' ')}\n\n${text}\n`);
-fs.writeFileSync(nodePath.join(process.env.KESTREL_HOME, 'settings.json'), JSON.stringify({ notesDir: notes, embed: { kind: 'basic' } }));
+fs.writeFileSync(nodePath.join(process.env.KESTREL_HOME, 'settings.json'), JSON.stringify({ notesDir: notes, embed: { kind: 'builtin' } }));
 
 const { App } = await import('../src/core/app.ts');
 const { startServer } = await import('../src/server/http.ts');

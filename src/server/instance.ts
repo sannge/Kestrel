@@ -1,6 +1,7 @@
 // One Kestrel at a time. The running copy leaves {port, pid, key} in a file only this user can read; a second
 // launch uses the key to ask it for a new window instead of starting a second server on another port.
 import fs from 'node:fs';
+import os from 'node:os';
 import nodePath from 'node:path';
 import { spawn } from 'node:child_process';
 
@@ -22,9 +23,10 @@ export async function showRunning(dir: string): Promise<boolean> {
   } catch { return false; }
 }
 
-/** Starts Kestrel in the background with no console window, logging to kestrel.log, and returns at once. */
+/** Starts Kestrel in the background with no console window, logging to kestrel.log, and returns at once.
+ *  It runs from the home folder, so neither it nor the browser it opens holds the app folder open during an update. */
 export function startDetached(dir: string, entry: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const log = fs.openSync(nodePath.join(dir, 'kestrel.log'), 'a');
-  spawn(process.execPath, [...process.execArgv, entry], { detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
+  spawn(process.execPath, [...process.execArgv, entry], { cwd: os.homedir(), detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
 }

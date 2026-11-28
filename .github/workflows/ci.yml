@@ -29,6 +29,7 @@ jobs:
 
   # The one-line installers, run on this commit exactly as a user would, then an update over a running copy and an uninstall.
   install:
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

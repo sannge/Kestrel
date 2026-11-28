@@ -58,7 +58,7 @@ param([switch]$Uninstall)
   foreach ($l in $Links) {
     $s = $ws.CreateShortcut($l)
     $s.TargetPath = $node; $s.Arguments = "--disable-warning=ExperimentalWarning `"$Dir\bin\kestrel.mjs`" launch"
-    $s.WorkingDirectory = $Dir; $s.IconLocation = "$Dir\assets\kestrel.ico"; $s.WindowStyle = 7; $s.Description = 'Kestrel'; $s.Save()
+    $s.WorkingDirectory = $env:USERPROFILE; $s.IconLocation = "$Dir\assets\kestrel.ico"; $s.WindowStyle = 7; $s.Description = 'Kestrel'; $s.Save()
   }
   $version = (Get-Content "$Dir\package.json" -Raw | ConvertFrom-Json).version
   New-Item $Reg -Force | Out-Null
