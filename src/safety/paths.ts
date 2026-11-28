@@ -52,6 +52,7 @@ export function realOf(abs: string, depth = 0): string {
   if (depth > 8) return abs;
   const rest: string[] = [];
   for (let at = abs; ;) {
+    if (!isAbs(at) && !/^[a-z]:$/i.test(at)) return abs;
     try {
       if (fs.lstatSync(at).isSymbolicLink()) {
         const t = slash(fs.readlinkSync(at));
@@ -60,7 +61,7 @@ export function realOf(abs: string, depth = 0): string {
       return posix.join(slash(fs.realpathSync.native(at)), ...rest);
     } catch {
       const up = posix.dirname(at);
-      if (up === at) return abs;
+      if (up === at || up === '.') return abs;
       rest.unshift(posix.basename(at));
       at = up;
     }
@@ -76,7 +77,13 @@ const hits = (abs: string, home: string, rules: RegExp[]): boolean => forms(abs,
 
 export const isSecretPath = (abs: string, home: string): boolean => hits(abs, home, SECRET);
 export const isPrivatePath = (abs: string, home: string): boolean => hits(abs, home, PRIVATE);
-export const isNoWritePath = (abs: string, home: string): boolean => hits(abs, home, [...SECRET, ...NO_WRITE]) || forms(abs, home).some((f) => SYSTEM.test(f));
+/** True when the path (or where it leads) is home or inside it: home may itself sit under /var or /private on macOS. */
+export function inHome(abs: string, home: string): boolean {
+  const roots = [slash(home), realOf(slash(home))].map(fold);
+  return [abs, realOf(abs)].map(fold).every((a) => roots.some((h) => a === h || a.startsWith(h + '/')));
+}
+export const isNoWritePath = (abs: string, home: string): boolean =>
+  hits(abs, home, [...SECRET, ...NO_WRITE]) || (!inHome(abs, home) && [abs, realOf(abs)].map(fold).some((f) => SYSTEM.test(f)));
 
 /** Folders that are home itself, a whole disk, or the folder all users live in: too broad to search or remove. */
 export function isBroad(abs: string, home: string): boolean {
@@ -111,9 +118,8 @@ export function checkWrite(p: string, home: string, { exists = false, own = null
   const abs = resolvePath(p, home, cwd);
   if (inReadOnly(abs, home, readOnly)) return { ...block(READ_ONLY_REASON), path: abs };
   if (isNoWritePath(abs, home)) return { ...block(`${p} is protected (keys, settings, startup files or an app), so I won't write to it.`), path: abs };
-  const roots = [slash(home), realOf(slash(home))].map(fold);
-  const inside = (a: string) => roots.some((h) => a.startsWith(h + '/')) || /^\/(private\/)?tmp\//.test(a);
-  if (![abs, realOf(abs)].map(fold).every(inside)) return { ...block(`I only write inside your home folder, not ${p}.`), path: abs };
+  const tmp = (a: string) => /^\/(private\/)?tmp\//.test(a);
+  if (!(inHome(abs, home) && fold(abs) !== fold(slash(home))) && ![abs, realOf(abs)].map(fold).every(tmp)) return { ...block(`I only write inside your home folder, not ${p}.`), path: abs };
   if (exists && own) {
     const o = resolvePath(own, home), mine = [o, realOf(o)].map(fold);
     if ([abs, realOf(abs)].map(fold).every((a) => mine.some((d) => a === d || a.startsWith(d + '/')))) return { ...safe(), path: abs };

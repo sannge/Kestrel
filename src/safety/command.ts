@@ -1,0 +1,114 @@
+// Classifies a shell command line as safe, ask or block by looking at every command it would run, every file it
+// would read or write and every folder it moves into. The rules for single programs live in rules.ts.
+import { ask, block, safe, worst, type Verdict } from './verdict.ts';
+import { checkRead, checkWrite, inReadOnly, isBroad, READ_ONLY_REASON, resolvePath, slash } from './paths.ts';
+import { isForkBomb, splitCommand, type Part, type Word } from './lexer.ts';
+import { expandGlob } from './glob.ts';
+import { programRule, progName, positionals, isRecursive, pathArgs } from './rules.ts';
+import { WRAPPERS } from './programs.ts';
+
+export interface CommandOpts { exists?: (p: string) => boolean; cwd?: string; own?: string | null; readOnly?: string[]; win?: boolean }
+export interface Ctx { home: string; opts: CommandOpts; win: boolean; cwd: string | null; depth: number }
+
+const FLOW = new Set(['for', 'while', 'until', 'if', 'then', 'else', 'elif', 'do', 'done', 'fi', 'case', 'esac', 'select', 'function', '!', 'in']);
+const SINKS = /^(\/dev\/(null|stdout|stderr|tty)|nul|\$null)$/i;
+
+/** $HOME, ${HOME} and %USERPROFILE% are known; every other variable is not. */
+function expandHome(w: Word, home: string): Word {
+  if (!w.vars) return w;
+  const v = w.v.replace(/\$\{HOME\}|\$HOME\b|%USERPROFILE%|%HOMEPATH%|\$env:USERPROFILE|\$env:HOME/gi, slash(home));
+  return { ...w, v, vars: /\$[\w{(]|%\w+%|![\w]+!/.test(v) };
+}
+
+export function classifyCommand(cmd: string, home: string, opts: CommandOpts = {}, depth = 0): Verdict {
+  const text = String(cmd ?? '').trim();
+  if (!text) return ask('That command is empty.');
+  if (depth > 4) return ask('That command nests shells too deeply to follow.');
+  if (isForkBomb(text)) return block('That defines a function that calls itself without end (a fork bomb).');
+  const win = opts.win ?? /^[a-z]:[\\/]/i.test(home);
+  const parts = splitCommand(text, { win });
+  if (!parts) return ask("I can't tell where that command's quotes end.");
+  const ctx: Ctx = { home, opts, win, cwd: resolvePath(opts.cwd ?? home, home), depth };
+  return worst(...parts.map((p) => classifyPart(p, ctx)));
+}
+
+function classifyPart(part: Part, ctx: Ctx): Verdict {
+  const out: Verdict[] = [];
+  if (part.group) out.push(ask('That groups commands in a way I check as one unknown step.'));
+  if (part.background) out.push(ask('That keeps running in the background.'));
+  if (part.heredoc) out.push(ask('That feeds the command text written inline.'));
+  if (part.escape) out.push(ask('That uses cmd escapes I check as unknown.'));
+  if (part.subst) out.push(ask('That runs a command inside the command.'));
+  let words = part.words.map((w) => expandHome(w, ctx.home));
+  while (words[0] && !words[0].quoted && FLOW.has(words[0].v)) { out.push(ask('That is a loop or condition: each step asks.')); words = words.slice(1); }
+  while (words[0] && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push(ask(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
+  // Look through wrappers (env, nohup, timeout 5, xargs ...) to the program that really runs.
+  while (words[0] && WRAPPERS.has(progName(words[0].v))) {
+    const name = progName(words[0].v);
+    words = words.slice(1);
+    if (name === 'env' && !words.length) break;
+    if (['xargs', 'watch', 'start', 'exec'].includes(name)) out.push(ask(`${name} runs other commands.`));
+    while (words[0] && (/^-/.test(words[0].v) || /^\d+[smhd]?$/.test(words[0].v) || /^[A-Za-z_]\w*=/.test(words[0].v))) {
+      if (/^[A-Za-z_]\w*=/.test(words[0].v)) out.push(ask('That sets an environment variable for the command.'));
+      words = words.slice(1);
+    }
+  }
+  out.push(...redirects(part, ctx));
+  if (!words.length) return worst(...out);
+  const head = words[0] as Word;
+  if (head.vars || head.subst || head.glob) return worst(...out, ask("I can't tell which program that runs."));
+  const name = progName(head.v), args = words.slice(1);
+  const rule = programRule(name, args, part, ctx), ro = ctx.opts.readOnly ?? [];
+  out.push(rule, ...argPaths(name, args, ctx));
+  if (ro.length && rule.level !== 'safe' && (ctx.cwd === null || inReadOnly(ctx.cwd, ctx.home, ro))) out.push(block(READ_ONLY_REASON));
+  return worst(...out);
+}
+
+function redirects(part: Part, ctx: Ctx): Verdict[] {
+  const out: Verdict[] = [];
+  for (const r of part.redirects) {
+    const t = r.target ? expandHome(r.target, ctx.home) : null;
+    if (!t) continue;
+    if (r.op.includes('<') && !r.op.includes('>')) { out.push(readPath(t, ctx, false)); continue; }
+    if (!t.quoted && SINKS.test(t.v)) continue;
+    if (t.vars || t.subst || t.glob) { out.push(worst(ask("That writes to a file whose name I can't see yet."), guessWrite(t, ctx))); continue; }
+    if (ctx.cwd === null && !/^([/~]|[a-z]:[\\/])/i.test(t.v)) { out.push(ask("That writes to a file in a folder I can't tell.")); continue; }
+    const abs = resolvePath(t.v, ctx.home, ctx.cwd ?? ctx.home);
+    const exists = ctx.opts.exists ? ctx.opts.exists(abs) : undefined;
+    const v = checkWrite(abs, ctx.home, { exists: exists ?? false, own: ctx.opts.own ?? null, readOnly: ctx.opts.readOnly ?? [] });
+    if (v.level === 'block') out.push(v);
+    else if (exists === undefined) out.push(ask(`Write to ${t.v}? I can't tell whether it already exists.`));
+    else out.push(v);
+  }
+  return out;
+}
+
+/** With each variable or wildcard read as a plain name: if even that lands somewhere protected, it blocks. */
+const plain = (v: string): string => v.replace(/\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`|%\w+%|[*?]/g, 'x');
+function guessWrite(t: Word, ctx: Ctx): Verdict {
+  const abs = resolvePath(plain(t.v), ctx.home, ctx.cwd ?? ctx.home), v = checkWrite(abs, ctx.home, { readOnly: ctx.opts.readOnly ?? [] });
+  return v.level === 'block' ? v : safe();
+}
+
+/** Read check for one path argument, expanding wildcards against the disk. */
+export function readPath(w: Word, ctx: Ctx, recursive: boolean): Verdict {
+  if (w.vars || w.subst) { const g = checkRead(resolvePath(plain(w.v), ctx.home, ctx.cwd ?? ctx.home), ctx.home); return g.level === 'block' ? g : ask("That uses a path I can't see yet."); }
+  const raw = w.v.replace(/^@/, '').replace(/^file:\/\//i, '');
+  if (!raw) return safe();
+  if (ctx.cwd === null && !/^([/~]|[a-z]:[\\/])/i.test(raw)) return ask("That reads from a folder I can't tell.");
+  const abs = resolvePath(raw, ctx.home, ctx.cwd ?? ctx.home);
+  if (!w.glob) return checkRead(abs, ctx.home, { recursive });
+  if (abs.includes('**')) return worst(checkRead(abs.replace(/\*\*\/?/g, ''), ctx.home), ask('That wildcard reaches into every folder below it.'));
+  const found = expandGlob(abs);
+  if (found === null) return ask('That wildcard matches too many files to check.');
+  return worst(checkRead(abs.replace(/\/[^/]*[*?[][^/]*$/, ''), ctx.home), ...found.map((f) => checkRead(f, ctx.home, { recursive })));
+}
+
+function argPaths(name: string, args: Word[], ctx: Ctx): Verdict[] {
+  const paths = pathArgs(name, args, ctx.win);
+  if (!paths) return [];
+  const recursive = isRecursive(name, args);
+  const out = paths.map((w) => readPath(expandHome(w, ctx.home), ctx, recursive));
+  if (recursive && !positionals(args, ctx.win).length && ctx.cwd !== null && isBroad(ctx.cwd, ctx.home)) out.push(block('Searching all of this folder reaches into every app\'s data. Pick a specific folder.'));
+  return out;
+}
