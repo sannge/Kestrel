@@ -2,7 +2,7 @@
 // Claude Code's built-in tools, settings, hooks and other MCP servers are all switched off: it can only use Kestrel's.
 import { createSdkMcpServer, query, tool, type CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import { MAX_STEPS, type Session } from '../core/session.ts';
-import { systemPrompt, type Brain } from './brain.ts';
+import { mcpResult, systemPrompt, type Brain } from './brain.ts';
 
 const PREFIX = 'mcp__kestrel__';
 /** Anything that isn't one of Kestrel's own tools is denied, whatever Claude Code would otherwise allow. */
@@ -17,13 +17,15 @@ export class ClaudeBrain implements Brain {
   #resume?: string;
   constructor({ model }: { model?: string } = {}) { this.#model = model; }
   reset() { this.#resume = undefined; }
+  save() { return this.#resume; }
+  restore(id: unknown) { if (typeof id === 'string') this.#resume = id; }
 
   async turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
     const server = createSdkMcpServer({
       name: 'kestrel', version: '0.1.0',
       tools: [...s.tools.values()].map((t) => tool(t.name, t.description, t.schema.shape, async (args) => {
         const r = await s.call(t.name, args, signal);
-        return { content: [{ type: 'text' as const, text: r.text }], isError: !r.ok };
+        return mcpResult(r);
       })),
     });
     const abort = new AbortController();
@@ -33,7 +35,7 @@ export class ClaudeBrain implements Brain {
       options: {
         model: this.#model, resume: this.#resume, abortController: abort, cwd: s.home, env: subscriptionEnv(process.env),
         tools: [], mcpServers: { kestrel: server }, strictMcpConfig: true, settingSources: [], allowedTools: [...s.tools.keys()].map((n) => PREFIX + n),
-        canUseTool: onlyKestrel, permissionMode: 'default', systemPrompt: systemPrompt(s.home), includePartialMessages: true, maxTurns: MAX_STEPS,
+        canUseTool: onlyKestrel, permissionMode: 'default', systemPrompt: systemPrompt(s), includePartialMessages: true, maxTurns: MAX_STEPS,
       },
     });
     for await (const m of run) {

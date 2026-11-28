@@ -1,18 +1,21 @@
-// Every policy check answers with one of three levels. Strictness is ordered so checks can be combined with `worst`.
+// Every policy check answers with one of four levels. Strictness is ordered so checks can be combined with `worst`.
+// review is the middle tier: a step that is usually fine, which the mode decides (auto runs it, Ask every time asks).
 export const SAFE = 'safe';
+export const REVIEW = 'review';
 export const ASK = 'ask';
 export const BLOCK = 'block';
-export type Level = typeof SAFE | typeof ASK | typeof BLOCK;
+export type Level = typeof SAFE | typeof REVIEW | typeof ASK | typeof BLOCK;
 
 export interface Verdict {
   level: Level;
   reason: string;
 }
 
-const RANK: Record<Level, number> = { safe: 0, ask: 1, block: 2 };
+const RANK: Record<Level, number> = { safe: 0, review: 1, ask: 2, block: 3 };
 
 export const verdict = (level: Level, reason = ''): Verdict => ({ level, reason });
 export const safe = (): Verdict => verdict(SAFE);
+export const review = (reason: string): Verdict => verdict(REVIEW, reason);
 export const ask = (reason: string): Verdict => verdict(ASK, reason);
 export const block = (reason: string): Verdict => verdict(BLOCK, reason);
 

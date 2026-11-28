@@ -20,7 +20,7 @@ stop_running() { # only the Kestrel that wrote instance.json, never an unrelated
 
 if [ "${1:-}" = --uninstall ]; then
   stop_running
-  rm -rf "$BUNDLE"; [ -L "$LINK" ] && rm -f "$LINK"
+  rm -rf "$BUNDLE"; [ -L "$LINK" ] && rm -f "$LINK"; rm -f ~/Library/LaunchAgents/io.github.sannge.kestrel.plist
   echo "Kestrel is removed. Your settings and history are still in $DATA; delete that folder to remove them too."
   exit 0
 fi
@@ -36,7 +36,7 @@ echo "Downloading Kestrel…"
 if [ -n "${KESTREL_ARCHIVE:-}" ]; then tar -xzf "$KESTREL_ARCHIVE" --strip-components=1 -C "$STAGE/app"
 else curl -fsSL "https://codeload.github.com/sannge/Kestrel/tar.gz/${KESTREL_REF:-main}" | tar -xzf - --strip-components=1 -C "$STAGE/app"; fi
 echo "Installing (a few minutes the first time)…"
-(cd "$STAGE/app" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && "$NODE" --disable-warning=ExperimentalWarning scripts/prune-native.ts)
+(cd "$STAGE/app" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && "$NODE" --disable-warning=ExperimentalWarning scripts/prune-native.ts && sh native/mac/build.sh)
 
 [ -n "$PKG" ] || stop_running
 rm -rf "$BUNDLE"; mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
@@ -54,6 +54,8 @@ cat > "$BUNDLE/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Kestrel listens when you press the talk key or say "Hey Kestrel".</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Kestrel turns what you say into text, on this Mac where it can.</string>
 </dict></plist>
 PLIST
 # The .dmg build carries its own Node. Otherwise Finder starts apps with a bare PATH, so the launcher remembers
@@ -63,7 +65,7 @@ cat > "$BUNDLE/Contents/MacOS/Kestrel" <<LAUNCH
 #!/bin/sh
 R="\$(dirname "\$0")/../Resources"; N="\$R/node"
 [ -x "\$N" ] || N="$NODE"; [ -x "\$N" ] || N=\$(PATH="/opt/homebrew/bin:/usr/local/bin:\$PATH" command -v node)
-exec "\$N" --disable-warning=ExperimentalWarning "\$R/app/bin/kestrel.mjs" launch
+exec "\$N" --disable-warning=ExperimentalWarning "\$R/app/bin/kestrel.mjs" launch "\$@"
 LAUNCH
 chmod +x "$BUNDLE/Contents/MacOS/Kestrel"
 if [ -n "$PKG" ]; then codesign --force --sign - "$BUNDLE"; echo "Built $BUNDLE"; exit 0; fi

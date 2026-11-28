@@ -18,6 +18,7 @@ param([switch]$Uninstall, [string]$Package)
     $id = (Get-Content $f -Raw | ConvertFrom-Json).pid
     $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
     if ($p -and $p.CommandLine -match 'kestrel') { Stop-Process -Id $id -Force; Start-Sleep -Seconds 1 }
+    Get-Process kestrel-helper -ErrorAction SilentlyContinue | Where-Object Path -like "$Dir*" | Stop-Process -Force # it ends by itself once Kestrel has; this is in case it hasn't yet
   }
 
   if ($Uninstall) {
@@ -25,6 +26,7 @@ param([switch]$Uninstall, [string]$Package)
     $Links | Where-Object { Test-Path $_ } | Remove-Item -Force
     if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
     if (Test-Path $Reg) { Remove-Item $Reg -Force }
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Kestrel -ErrorAction SilentlyContinue # open at login
     Write-Host "Kestrel is removed. Your settings and history are still in $Data; delete that folder to remove them too."
     return
   }
@@ -46,6 +48,7 @@ param([switch]$Uninstall, [string]$Package)
     try {
       & npm ci --omit=dev --no-audit --no-fund --loglevel=error; if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
       & $node --disable-warning=ExperimentalWarning scripts\prune-native.ts; if ($LASTEXITCODE -ne 0) { throw 'Pruning failed.' }
+      & powershell -NoProfile -ExecutionPolicy Bypass -File native\win\build.ps1
     } finally { Pop-Location }
     if (-not $Package) { Stop-Kestrel }
     if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }

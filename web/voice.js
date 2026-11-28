@@ -8,8 +8,8 @@ export class Voice {
   get on() { return !!this.ws; }
 
   async start() {
-    this.onState('connecting');
-    const { url, setup } = await this.api('/api/live/start', {});
+    this.onState('connecting'); this.handle = null;
+    const live = await this.api('/api/live/start', {});
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
     this.inCtx = new AudioContext({ sampleRate: 16000 });
     this.outCtx = new AudioContext({ sampleRate: 24000 });
@@ -17,18 +17,37 @@ export class Voice {
     const mic = new AudioWorkletNode(this.inCtx, 'mic');
     this.inCtx.createMediaStreamSource(this.stream).connect(mic);
     this.playing = new Set(); this.next = 0;
-    const ws = (this.ws = new WebSocket(url));
-    ws.onopen = () => ws.send(JSON.stringify({ setup }));
-    ws.onclose = (e) => { if (this.ws === ws) { this.stop(); if (e.code !== 1000) this.onState('error', e.reason || 'Voice connection closed.'); } };
-    ws.onmessage = async (e) => this.#message(JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()));
     mic.port.onmessage = ({ data }) => {
       this.onLevel(data.peak);
-      if (this.ready && ws.readyState === 1) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(data.pcm), mimeType: 'audio/pcm;rate=16000' } } }));
+      if (this.ready && this.ws?.readyState === 1) this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(data.pcm), mimeType: 'audio/pcm;rate=16000' } } }));
     };
+    this.#connect(live);
+  }
+  #connect({ url, setup }) {
+    const ws = (this.ws = new WebSocket(url));
+    ws.onopen = () => ws.send(JSON.stringify({ setup }));
+    ws.onclose = (e) => { // while a new connection is being made, the old one closing is expected
+      if (this.ws !== ws || this.resuming || (e.code !== 1000 && this.#resume())) return;
+      this.stop(); if (e.code !== 1000) this.onState('error', e.reason || 'Voice connection closed.');
+    };
+    ws.onmessage = async (e) => this.#message(JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()));
+  }
+  /** Google ends a Live connection after a while: carry on in a new one from the last saved point, so a long talk keeps going. */
+  #resume() {
+    if (!this.handle || this.resuming) return false;
+    this.resuming = true; this.ready = false; this.onState('connecting');
+    const old = this.ws;
+    this.api('/api/live/start', { handle: this.handle })
+      .then((live) => { if (this.ws === old) { old.onclose = null; old.close(1000); this.#connect(live); } })
+      .catch((e) => { if (this.ws === old) { this.stop(); this.onState('error', e.message); } })
+      .finally(() => (this.resuming = false));
+    return true;
   }
 
   async #message(m) {
     if (m.setupComplete) { this.ready = true; this.onState('listening'); }
+    if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.handle = m.sessionResumptionUpdate.newHandle;
+    if (m.goAway) this.#resume();
     const c = m.serverContent;
     if (c?.interrupted) this.#hush();
     for (const p of c?.modelTurn?.parts ?? []) if (p.inlineData?.data) this.#play(unb64(p.inlineData.data));

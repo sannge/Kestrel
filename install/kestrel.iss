@@ -46,4 +46,4 @@ Filename: "{app}\node.exe"; Parameters: "{#Run}"; WorkingDir: "{%USERPROFILE}"; 
 
 [UninstallRun]
 ; Stop only the Kestrel running from this folder, so its files can be removed.
-Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq '{app}\node.exe' | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopKestrel"
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq '{app}\node.exe' | Stop-Process -Force; Get-Process kestrel-helper -ErrorAction SilentlyContinue | Where-Object Path -like '{app}\*' | Stop-Process -Force; Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Kestrel -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; RunOnceId: "StopKestrel"

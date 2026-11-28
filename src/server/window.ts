@@ -16,7 +16,7 @@ function candidates(): string[] {
 export function openWindow(url: string, profileDir: string): ChildProcess | undefined {
   const browser = candidates().find((p) => fs.existsSync(p));
   if (!browser) return void openExternal(url);
-  const child = spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], { detached: true, stdio: 'ignore' });
+  const child = spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,860'], { detached: true, stdio: 'ignore' });
   child.on('error', () => void openExternal(url)); child.unref();
   return child;
 }
@@ -25,4 +25,10 @@ export function openWindow(url: string, profileDir: string): ChildProcess | unde
 export function openExternal(url: string): void {
   const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).on('error', (e) => console.error('[kestrel] could not open a browser:', e.message)).unref();
+}
+
+/** Opens a settings file in a plain text editor (Notepad, TextEdit, or the desktop's default). */
+export function editFile(file: string): void {
+  const [cmd, args] = process.platform === 'win32' ? ['notepad.exe', [file]] : process.platform === 'darwin' ? ['open', ['-t', file]] : ['xdg-open', [file]];
+  spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).on('error', (e) => console.error('[kestrel] could not open an editor:', e.message)).unref();
 }

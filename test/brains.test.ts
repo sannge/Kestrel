@@ -12,6 +12,8 @@ import { Memory } from '../src/memory/store.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
 import { Audit } from '../src/audit/log.ts';
 import { ApiBrain } from '../src/brains/api.ts';
+import { GEMINI_URL, LocalBrain } from '../src/brains/local.ts';
+import { localTest } from '../src/server/accounts.ts';
 import { onlyKestrel, subscriptionEnv } from '../src/brains/claude.ts';
 import { codexArgs, otherMcpServers } from '../src/brains/codex.ts';
 import { McpBridge } from '../src/brains/mcp.ts';
@@ -33,17 +35,43 @@ test('API brain: tool steps go through the session, and a cut-off tool input is 
     { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] },
   ];
   const sent: any[] = [];
-  const client: any = { messages: { stream: (req: any) => { sent.push(structuredClone(req)); const r = replies.shift(); return { on: (_: string, f: (t: string) => void) => r.content.filter((b: any) => b.type === 'text').forEach((b: any) => f(b.text)), finalMessage: async () => r }; } } };
+  const client: any = { beta: { messages: { stream: (req: any) => { sent.push(structuredClone(req)); const r = replies.shift(); return { on: (_: string, f: (t: string) => void) => r.content.filter((b: any) => b.type === 'text').forEach((b: any) => f(b.text)), finalMessage: async () => r }; } } } };
   await new ApiBrain({ client }).turn('show my ssh key', s, new AbortController().signal);
   assert.equal(sent.length, 3);
   assert.equal(sent[0].model, 'claude-opus-5-5');
   assert.deepEqual(sent[0].thinking, { type: 'adaptive' });
   assert.ok(sent[0].tools.every((x: any) => x.eager_input_streaming === true && x.input_schema.type === 'object'));
+  assert.deepEqual([sent[0].betas, sent[0].context_management], [['compact-2026-01-12'], { edits: [{ type: 'compact_20260112' }] }], 'long chats fold server-side');
   const r1 = sent[1].messages.at(-1).content[0], r2 = sent[2].messages.at(-1).content[0];
   assert.match(r1.content, /^Blocked/); assert.equal(r1.is_error, true);
   assert.match(r2.content, /cut off/);
   assert.equal(events.filter((e) => e.type === 'tool').length, 1, 'the cut-off call never reached the door');
   assert.equal(events.filter((e) => e.type === 'text').map((e: any) => e.text).join(' '), 'Looking. Done.');
+});
+
+test('Local brain: streamed tool calls go through the session, and a dead server is a clear error, not a cloud fallback', async (t) => {
+  const { s, events } = session(t);
+  const sse = (...d: object[]) => new Response(d.map((x) => `data: ${JSON.stringify({ choices: [{ delta: x }] })}\n\n`).join('') + 'data: [DONE]\n\n');
+  const replies = [
+    sse({ content: 'Looking.' }, { tool_calls: [{ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"path":' } }] }, { tool_calls: [{ index: 0, function: { arguments: '"~/.ssh/id_rsa"}' } }] }),
+    sse({ content: 'Done.' }),
+  ], sent: any[] = [];
+  const fetcher = (async (url: string, init: RequestInit) => { sent.push([url, JSON.parse(String(init.body))]); return replies.shift()!; }) as typeof fetch;
+  await new LocalBrain({ url: 'http://127.0.0.1:11434/v1/', model: 'qwen3', fetcher }).turn('show my ssh key', s, new AbortController().signal);
+  assert.equal(sent[0][0], 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(sent[0][1].model, 'qwen3'); assert.equal(sent[0][1].messages[0].role, 'system');
+  assert.ok(sent[0][1].tools.some((x: any) => x.function.name === 'read_file' && x.function.parameters.type === 'object'));
+  const answer = sent[1][1].messages.at(-1);
+  assert.deepEqual([answer.role, answer.tool_call_id], ['tool', 'c1']); assert.match(answer.content, /^Blocked/);
+  assert.equal(events.filter((e) => e.type === 'text').map((e: any) => e.text).join(' '), 'Looking. Done.');
+  const dead = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
+  await assert.rejects(new LocalBrain({ url: 'http://127.0.0.1:1/v1', model: 'm', fetcher: dead }).turn('hi', s, new AbortController().signal), /didn't answer at http:\/\/127\.0\.0\.1:1\/v1.*Ollama/);
+  const gem = new LocalBrain({ url: GEMINI_URL, model: 'gemini-flash-latest', gemini: true, fetcher: dead });
+  assert.equal(gem.id, 'gemini'); await assert.rejects(gem.turn('hi', s, new AbortController().signal), /Save a Gemini key/);
+  const models = (async () => Response.json({ data: [{ id: 'qwen3:latest' }, { id: 'llava' }] })) as typeof fetch;
+  assert.equal((await localTest({ local: { url: 'http://h/v1', model: 'qwen3' } }, models)).ok, true);
+  assert.match((await localTest({ local: { url: 'http://h/v1', model: 'gemma' } }, models)).text, /No model named gemma.*llava/);
+  assert.equal((await localTest({ local: { url: 'file:///etc', model: 'x' } }, models)).ok, false);
 });
 
 test('Claude subscription brain: only Kestrel tools, and never an API key', async () => {
@@ -82,4 +110,18 @@ test('MCP bridge: wrong token or no running turn gets nothing; the right token r
     await c.close();
   });
   assert.ok(events.some((e) => e.type === 'tool' && e.level === 'block'));
+});
+
+test('API brain: a picture from a tool goes to Claude as an image, and is left out of the saved chat', async (t) => {
+  const { s, home } = session(t);
+  fs.writeFileSync(nodePath.join(home, 'a.png'), Buffer.from('89504e470d0a1a0a00', 'hex'));
+  const replies: any[] = [{ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'u1', name: 'view_image', input: { path: '~/a.png' } }] }, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'A dot.' }] }];
+  const sent: any[] = [];
+  const client: any = { beta: { messages: { stream: (req: any) => { sent.push(structuredClone(req)); const r = replies.shift(); return { on: () => {}, finalMessage: async () => r }; } } } };
+  const brain = new ApiBrain({ client });
+  await brain.turn('what is in a.png', s, new AbortController().signal);
+  const result = sent[1].messages.at(-1).content[0];
+  assert.deepEqual(result.content[1], { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoA' } });
+  assert.doesNotMatch(JSON.stringify(brain.save()), /iVBORw0KGgoA/);
+  assert.match(JSON.stringify(brain.save()), /not kept after a restart/);
 });

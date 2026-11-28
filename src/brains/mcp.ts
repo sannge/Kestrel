@@ -5,6 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Session } from '../core/session.ts';
+import { mcpResult } from './brain.ts';
 
 export class McpBridge {
   readonly token = randomBytes(32).toString('base64url');
@@ -25,7 +26,7 @@ export class McpBridge {
     const server = new McpServer({ name: 'kestrel', version: '0.1.0' });
     for (const t of a.session.tools.values()) server.registerTool(t.name, { description: t.description, inputSchema: t.schema.shape }, async (args: unknown) => {
       const r = await a.session.call(t.name, args, a.signal);
-      return { content: [{ type: 'text' as const, text: r.text }], isError: !r.ok };
+      return mcpResult(r);
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { void transport.close(); void server.close(); });

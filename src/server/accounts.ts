@@ -5,7 +5,7 @@ import { accountStatus, isProviderPage, logout, startLogin, type AccountId, type
 import { runCheck, type CheckId } from '../core/checks.ts';
 import { getSecret } from '../config/secrets.ts';
 import { openExternal } from './window.ts';
-import { cleanEmbed } from '../config/dirs.ts';
+import { cleanEmbed, cleanLocal } from '../config/dirs.ts';
 import { makeEmbedder } from '../memory/embed.ts';
 import nodePath from 'node:path';
 
@@ -19,6 +19,18 @@ async function embedTest(app: App, b: Record<string, any>): Promise<{ ok: boolea
   } catch (err) { return { ok: false, text: (err as Error).message.slice(0, 300) }; }
 }
 
+/** Is the model server up, and does it have the model? Ollama names "qwen3" as "qwen3:latest", so either counts. */
+export async function localTest(b: Record<string, any>, fetcher: typeof fetch = fetch): Promise<{ ok: boolean; text: string }> {
+  try {
+    const { url, model } = cleanLocal(b.local), key = getSecret('local_api_key');
+    const r = await fetcher(`${url}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return { ok: false, text: `The server answered ${r.status}.` };
+    const ids: string[] = ((await r.json()).data ?? []).map((m: { id: string }) => m.id);
+    return ids.some((id) => id === model || id === `${model}:latest`) ? { ok: true, text: `Works: ${model} is ready.` }
+      : { ok: false, text: ids.length ? `No model named ${model}. It has: ${ids.slice(0, 8).join(', ')}.` : `The server has no models yet. In Ollama: ollama pull ${model}` };
+  } catch (err) { return { ok: false, text: /fetch failed|ECONNREFUSED|timeout/i.test(String(err)) ? 'Nothing answered there. Is Ollama or LM Studio running?' : (err as Error).message.slice(0, 300) }; }
+}
+
 export function accountRoutes(app: App) {
   const logins = new Map<AccountId, Login>(), pages = new Map<AccountId, string>();
   const all = async () => {
@@ -28,6 +40,7 @@ export function accountRoutes(app: App) {
   return async (path: string, b: Record<string, any>): Promise<[number, unknown]> => {
     const id = b.id as AccountId;
     if (path === '/api/accounts') return [200, await all()];
+    if (path === '/api/accounts/local-test') return [200, await localTest(b)];
     if (path === '/api/accounts/embed-test') return [200, await embedTest(app, b)];
     if (path === '/api/accounts/test') return ['claude', 'chatgpt', 'gemini'].includes(b.id) ? [200, await runCheck(b.id as CheckId)] : [400, {}];
     if (id !== 'claude' && id !== 'chatgpt') return [400, {}];

@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import nodePath from 'node:path';
 import { dataDir } from './dirs.ts';
 
-export type SecretName = 'anthropic_api_key' | 'gemini_api_key' | 'embed_api_key';
+/** mcp_*: keys for the user's own tool servers (see tools/servers.ts). */
+export type SecretName = 'anthropic_api_key' | 'gemini_api_key' | 'embed_api_key' | 'local_api_key' | `mcp_${string}`;
+export const isSecretName = (n: unknown): n is SecretName => typeof n === 'string' && /^(anthropic_api_key|gemini_api_key|embed_api_key|local_api_key|mcp_[a-z0-9_]{1,40})$/.test(n);
 const SERVICE = 'Kestrel';
 const run = (cmd: string, args: string[], input?: string) => execFileSync(cmd, args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }).trim();
 const ps = (script: string, input?: string) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], input);

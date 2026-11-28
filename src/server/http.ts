@@ -6,17 +6,20 @@ import nodePath from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { App } from '../core/app.ts';
-import { setSecret, getSecret, type SecretName } from '../config/secrets.ts';
-import { cleanEmbed, cleanNotesDir, saveSettings } from '../config/dirs.ts';
+import { setSecret, getSecret, isSecretName } from '../config/secrets.ts';
+import { cleanEmbed, cleanLocal, cleanNotesDir, saveSettings } from '../config/dirs.ts';
 import { LocalEmbedder } from '../memory/embed.ts';
 import { systemPrompt } from '../brains/brain.ts';
 import { LIVE_WS, liveSetup, mintLiveToken, pickLiveModel } from './live.ts';
 import { verify } from '../audit/log.ts';
+import { MODES } from '../safety/mode.ts';
 import { accountRoutes } from './accounts.ts';
+import { editFile } from './window.ts';
+import { openAtLogin, setOpenAtLogin } from '../config/login.ts';
 
 const WEB = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
-const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
-const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' };
+const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'viz.js', 'voice.js', 'mic.js', 'settings.js', 'guide.md', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
+const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', md: 'text/markdown; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' };
 const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ${new URL(LIVE_WS).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cache-control': 'no-store', 'cross-origin-opener-policy': 'same-origin' };
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
@@ -35,7 +38,8 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
   // The first window gets longer to connect (a cold browser start), so a launch whose window never appears still ends.
   const watch = (ms = idleMs) => { clearTimeout(idle); if (!clients.size && opts.onIdle) idle = setTimeout(() => !clients.size && opts.onIdle!(), ms); };
   watch(idleMs * 8);
-  app.on((e) => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
+  let talk = false; // the talk key with no window open: open one, and start voice once it connects
+  app.on((e) => { if (!clients.size && (e.type === 'talk' || e.type === 'approval')) { talk ||= e.type === 'talk'; opts.show?.(); } const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
   let origin = '';
 
   const server = http.createServer(async (req, res) => {
@@ -58,36 +62,51 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
       if (req.method === 'GET' && STATIC[url.pathname]) { const f = STATIC[url.pathname]!; return send(200, fs.readFileSync(nodePath.join(WEB, f), f.endsWith('.woff2') ? undefined : 'utf8'), TYPES[f.split('.').pop()!]); }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', connection: 'keep-alive' }).write(': hi\n\n');
+        if (talk) { talk = false; res.write('data: {"type":"talk"}\n\n'); }
         clients.add(res); watch(); req.on('close', () => { clients.delete(res); watch(); }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, state(app));
+      if (req.method === 'GET' && url.pathname === '/api/history') return send(200, app.history.slice(-200));
+      if (req.method === 'GET' && url.pathname === '/api/screen') return send(200, { access: await app.screenStatus(), buddy: app.settings.buddy, openAtLogin: openAtLogin() });
       if (req.method === 'GET' && url.pathname === '/api/memory') { await app.syncMemory(); return send(200, await app.memory.search(url.searchParams.get('q') ?? '', 8)); }
       if (req.method !== 'POST' || req.headers.origin !== origin) return send(405, { error: 'not allowed' });
       const b = (await body(req)) as Record<string, any>;
       switch (url.pathname) {
         case '/api/send': if (app.running) return send(409, { error: 'Still working on the last message.' }); void app.send(String(b.text ?? '').slice(0, 20_000)).catch(() => {}); return send(202);
         case '/api/stop': app.stop(); return send(200);
+        case '/api/servers/edit': if (!fs.existsSync(app.servers.file)) fs.writeFileSync(app.servers.file, '{\n  "mcpServers": {}\n}\n', { mode: 0o600 }); editFile(app.servers.file); return send(200);
+        case '/api/servers': if (app.running) return send(409, { error: 'Still working on the last message.' }); await app.startServers(); return send(200, state(app));
+        case '/api/screen/allow': if (!['screen', 'control'].includes(b.what)) return send(400); return send(200, { access: await app.screenStatus(b.what) });
+        case '/api/talk': if (!app.talk) return send(400, { error: 'Talking on this computer needs the Mac or Windows app.' }); void app.talk.toggle(); return send(200);
         case '/api/new': app.reset(); return send(200);
         case '/api/approve': return send(app.session.approvals.answer(String(b.id), String(b.key), b.yes === true) ? 200 : 410);
-        case '/api/brain': if (!['claude', 'chatgpt', 'api'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
+        case '/api/brain': if (!['claude', 'chatgpt', 'api', 'local', 'gemini'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
         case '/api/settings': {
           const was = JSON.stringify([app.settings.notesDir, app.settings.embed]);
           const notesDir = b.notesDir === undefined ? app.settings.notesDir : cleanNotesDir(b.notesDir, app.home);
           if (b.model !== undefined && b.model !== null && (typeof b.model !== 'string' || b.model.length > 100)) return send(400, { error: 'That model name doesn’t look right.' });
           const model = b.model === undefined ? app.settings.model : b.model || undefined;
-          if (model !== app.settings.model) app.forgetBrains();
-          Object.assign(app.settings, { notesDir, model }, b.embed ? { embed: cleanEmbed(b.embed) } : {});
+          const local = b.local === undefined ? app.settings.local : cleanLocal(b.local);
+          if (model !== app.settings.model || JSON.stringify(local) !== JSON.stringify(app.settings.local)) app.forgetBrains();
+          Object.assign(app.settings, { notesDir, model, local }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {});
+          if (b.mode !== undefined && b.mode !== app.settings.mode) {
+            if (!MODES.includes(b.mode)) return send(400, { error: 'That permission mode doesn’t exist.' });
+            app.audit.write({ kind: 'mode', note: `${app.settings.mode} -> ${b.mode}` }); app.settings.mode = b.mode;
+          }
+          app.talk?.rearm();
+          if (typeof b.openAtLogin === 'boolean' && b.openAtLogin !== openAtLogin()) setOpenAtLogin(b.openAtLogin);
           saveSettings(app.settings, app.dir);
           if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
           return send(200, state(app));
         }
-        case '/api/key': if (!['anthropic_api_key', 'gemini_api_key', 'embed_api_key'].includes(b.name)) return send(400); setSecret(b.name as SecretName, String(b.value ?? '').trim()); if (b.name === 'anthropic_api_key') app.forgetBrains(); return send(200, state(app));
+        case '/api/key': if (!isSecretName(b.name)) return send(400); setSecret(b.name, String(b.value ?? '').trim()); if (['anthropic_api_key', 'gemini_api_key', 'local_api_key'].includes(b.name)) app.forgetBrains(); return send(200, state(app));
         case '/api/live/start': {
           const key = getSecret('gemini_api_key') ?? process.env.GEMINI_API_KEY;
           if (!key) return send(400, { error: 'Add a Gemini API key in Settings to use voice mode.' });
-          const setup = liveSetup(await pickLiveModel(key), systemPrompt(app.home), [...app.session.tools.values()]);
-          app.live?.stop.abort(); app.live = { session: app.session, stop: new AbortController() };
-          if (!app.running) app.session.newTurn();
+          const handle = typeof b.handle === 'string' && /^[\w.+/=-]{1,1024}$/.test(b.handle) ? b.handle : undefined;
+          const setup = liveSetup(await pickLiveModel(key), systemPrompt(app.session), [...app.session.tools.values()], handle);
+          if (!handle || app.live?.session !== app.session) { app.live?.stop.abort(); app.live = { session: app.session, stop: new AbortController() }; }
+          if (!app.running && !handle) app.session.newTurn();
           return send(200, { url: `${LIVE_WS}?access_token=${encodeURIComponent(await mintLiveToken(key, setup))}`, setup });
         }
         case '/api/accounts': case '/api/accounts/login': case '/api/accounts/open': case '/api/accounts/code': case '/api/accounts/cancel': case '/api/accounts/logout': case '/api/accounts/test': case '/api/accounts/embed-test':
@@ -95,7 +114,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         case '/api/live/tool': { // only for the chat voice mode was started in, and only until Stop or New chat
           const live = app.live;
           if (!live || live.session !== app.session) return send(409, { error: 'Voice mode was stopped. Start it again.' });
-          return send(200, await live.session.call(String(b.name), b.args ?? {}, live.stop.signal));
+          { const { ok, text } = await live.session.call(String(b.name), b.args ?? {}, live.stop.signal); return send(200, { ok, text }); }
         }
         default: return send(404, { error: 'not found' });
       }
@@ -114,8 +133,8 @@ function state(app: App) {
   return {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
-    brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }],
-    platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(),
+    brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }, { id: 'gemini', label: 'Gemini', note: 'free key' }, { id: 'local', label: 'Local model', note: 'on this computer' }],
+    servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(), localTalk: !!app.talk,
   };
 }
 function body(req: http.IncomingMessage): Promise<unknown> {

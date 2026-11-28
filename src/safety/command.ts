@@ -1,12 +1,14 @@
-// Classifies a shell command line as safe, ask or block by looking at every command it would run, every file it
+// Classifies a shell command line as safe, review (the middle tier), ask or block by looking at every command it would run, every file it
 // would read or write and every folder it moves into. The rules for single programs live in rules.ts.
-import { ask, block, safe, worst, type Verdict } from './verdict.ts';
+import { ask, block, review, safe, worst, type Verdict } from './verdict.ts';
 import { checkRead, checkWrite, inReadOnly, isBroad, READ_ONLY_REASON, resolvePath, slash } from './paths.ts';
 import { isForkBomb, splitCommand, type Part, type Word } from './lexer.ts';
 import { expandGlob } from './glob.ts';
 import { programRule, progName, positionals, isRecursive, pathArgs } from './rules.ts';
-import { WRAPPERS } from './programs.ts';
+import { LOOK, WRAPPERS } from './programs.ts';
 
+/** Variables that swap which program or library runs: setting one always asks. */
+const HIJACK = /^(PATH|LD_\w*|DYLD_\w*|NODE_OPTIONS|PYTHONPATH|PYTHONSTARTUP|PERL5\w*|RUBYOPT|BASH_ENV|ENV|GIT_\w*|SHELL|PROMPT_COMMAND)=/;
 export interface CommandOpts { exists?: (p: string) => boolean; cwd?: string; own?: string | null; readOnly?: string[]; win?: boolean }
 export interface Ctx { home: string; opts: CommandOpts; win: boolean; cwd: string | null; depth: number }
 
@@ -40,8 +42,8 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   if (part.escape) out.push(ask('That uses cmd escapes I check as unknown.'));
   if (part.subst) out.push(ask('That runs a command inside the command.'));
   let words = part.words.map((w) => expandHome(w, ctx.home));
-  while (words[0] && !words[0].quoted && FLOW.has(words[0].v)) { out.push(ask('That is a loop or condition: each step asks.')); words = words.slice(1); }
-  while (words[0] && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push(ask(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
+  while (words[0] && !words[0].quoted && FLOW.has(words[0].v)) { out.push(review('That is a loop or condition: each step is checked.')); words = words.slice(1); }
+  while (words[0] && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push((HIJACK.test(words[0].v) ? ask : review)(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
   // Look through wrappers (env, nohup, timeout 5, xargs ...) to the program that really runs.
   while (words[0] && !/[\\/]/.test(words[0].v) && WRAPPERS.has(progName(words[0].v))) {
     const name = progName(words[0].v);
@@ -49,7 +51,7 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
     if (name === 'env' && !words.length) break;
     if (['xargs', 'watch', 'start', 'exec'].includes(name)) out.push(ask(`${name} runs other commands.`));
     while (words[0] && (/^-/.test(words[0].v) || /^\d+[smhd]?$/.test(words[0].v) || /^[A-Za-z_]\w*=/.test(words[0].v))) {
-      if (/^[A-Za-z_]\w*=/.test(words[0].v)) out.push(ask('That sets an environment variable for the command.'));
+      if (/^[A-Za-z_]\w*=/.test(words[0].v)) out.push((HIJACK.test(words[0].v) ? ask : review)('That sets an environment variable for the command.'));
       words = words.slice(1);
     }
   }
@@ -57,7 +59,7 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   if (!words.length) return worst(...out);
   const head = words[0] as Word;
   if (head.vars || head.subst || head.glob) return worst(...out, ask("I can't tell which program that runs."));
-  if (/[\\/]/.test(head.v)) return worst(...out, ask(`That runs ${head.v} by its path, not a program I know.`));
+  if (/[\\/]/.test(head.v)) return worst(...out, (LOOK.has(progName(head.v)) ? ask : review)(`That runs ${head.v} by its path, not a program I know.`)); // ./ls posing as ls asks
   const name = progName(head.v), args = words.slice(1);
   const rule = programRule(name, args, part, ctx), ro = ctx.opts.readOnly ?? [];
   out.push(rule, ...argPaths(name, args, ctx));

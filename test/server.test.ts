@@ -57,10 +57,39 @@ test('launch token, host check, same-origin writes and security headers', async 
 });
 
 test('every web file parses', async () => {
-  for (const f of ['app.js', 'md.js', 'voice.js', 'mic.js', 'settings.js']) {
+  for (const f of ['app.js', 'md.js', 'viz.js', 'voice.js', 'mic.js', 'settings.js']) {
     const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: fs.readFileSync(nodePath.join('web', f)) });
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
   }
   const { markdown } = await import('../web/md.js' as string);
   assert.equal(markdown('<img src=x onerror=alert(1)> **hi** [x](javascript:alert(1))'), '<p>&lt;img src=x onerror=alert(1)&gt; <strong>hi</strong> [x](javascript:alert(1))</p>');
+});
+
+test('a chat carries on after a restart, taint included, until New chat', async (t) => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-chat-'));
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes') }));
+  fs.writeFileSync(nodePath.join(dir, 'chat.json'), JSON.stringify({ v: 1, brain: 'claude', state: 'sess-1', history: [{ who: 'user', text: 'hi' }, { who: 'bot', text: 'hello' }], taint: { private: ['a.txt'], untrusted: ['example.com'] } }));
+  const app = new App(dir);
+  t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  assert.deepEqual(app.history.map((l) => l.text), ['hi', 'hello']);
+  assert.deepEqual(app.session.taint.state, { private: ['a.txt'], untrusted: ['example.com'] }, 'reopening never makes a tainted chat look clean');
+  assert.equal(app.brain('claude').save(), 'sess-1', 'the brain carries on the same conversation');
+  app.reset();
+  assert.equal(fs.existsSync(nodePath.join(dir, 'chat.json')), false);
+  assert.equal(app.history.length, 0);
+  fs.writeFileSync(nodePath.join(dir, 'chat.json'), '{"v":1,"history":"nope"}');
+  const again = new App(dir); assert.equal(again.history.length, 0, "a damaged file is ignored"); again.close();
+});
+
+test('a due reminder shows in the chat', async (t) => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-tick-'));
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes') }));
+  const app = new App(dir), seen: string[] = [];
+  t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  app.on((e) => { if (e.type === 'status') seen.push(e.text); });
+  const at = new Date(Date.now() + 60_000);
+  app.jobs.add('remind', 'stand up', at.toISOString());
+  app.tick(new Date(at.getTime() + 1000));
+  assert.deepEqual(seen, ['Reminder: stand up']);
+  assert.equal(app.jobs.list.length, 0);
 });

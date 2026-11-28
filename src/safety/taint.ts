@@ -11,6 +11,8 @@ export class Taint {
   markPrivate(source: string): void { if (!this.state.private.includes(source)) this.state.private.push(source); }
   /** Web pages and other text from strangers that entered the conversation. */
   markUntrusted(source: string): void { if (!this.state.untrusted.includes(source)) this.state.untrusted.push(source); }
+  /** A saved chat brings its taint back with it. */
+  restore(s: TaintState): void { s.private.forEach((x) => this.markPrivate(String(x))); s.untrusted.forEach((x) => this.markUntrusted(String(x))); }
   get tainted(): boolean { return this.state.private.length > 0 || this.state.untrusted.length > 0; }
 
   /** The extra check a step gets because of what's already in the conversation. Sticky for the whole session. */

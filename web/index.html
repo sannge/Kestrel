@@ -15,6 +15,7 @@
   <div class="bar-end">
     <button class="icon rail-btn mem" data-rail="left" aria-expanded="false" title="Memory" aria-label="Show memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l5.3 5.3 1.4-1.4-5.3-5.3A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg></button>
     <button class="icon rail-btn steps" data-rail="right" aria-expanded="false" title="Steps" aria-label="Show steps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zm-4 6h2v2H4zm4 0h12v2H8z"/></svg></button>
+    <button class="icon" id="open-guide" title="How to use Kestrel" aria-label="How to use Kestrel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 16h-2v-2h2zm2.1-7.8-.9.9A3.4 3.4 0 0 0 13 14h-2v-.5a4 4 0 0 1 1.2-2.8l1.2-1.3A2 2 0 1 0 10 8H8a4 4 0 1 1 7.1 2.2z"/></svg></button>
     <button class="icon" id="theme" title="Light or dark" aria-label="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
     <button class="icon" id="open-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5z"/></svg></button>
   </div>
@@ -34,7 +35,7 @@
       <div class="hello" id="hello">
         <img class="mark" src="/icon.svg" alt="">
         <h1>What can I take off your plate?</h1>
-        <p class="muted">I can read and organise files, run commands, look things up and remember what matters. Risky steps wait for your yes.</p>
+        <p class="muted">I can read and organise files, run commands, look things up and remember what matters. Risky steps wait for your yes. <button type="button" class="link" id="hello-guide">See what I can do</button></p>
         <div class="connect hidden" id="connect"><span>Connect your Claude or ChatGPT subscription to start.</span><button type="button" class="primary">Open Settings</button></div>
         <div class="starters" id="starters"></div>
       </div>
@@ -49,7 +50,7 @@
   </section>
 
   <aside class="rail right" aria-labelledby="steps-title">
-    <h2 id="steps-title">Steps <span class="muted small" id="brain-label"></span></h2>
+    <h2 id="steps-title">Steps <span class="muted small" id="brain-label"></span> <span class="tag" id="mode-badge" hidden>Allow everything</span></h2>
     <ol id="activity" class="activity"></ol>
   </aside>
 </main>
@@ -60,12 +61,24 @@
     <fieldset>
       <legend>Thinking</legend>
       <label>Thinks with
-        <select name="brain"><option value="claude">Claude subscription</option><option value="chatgpt">ChatGPT subscription</option><option value="api">Claude API key (pay as you go)</option></select>
+        <select name="brain"><option value="claude">Claude subscription</option><option value="chatgpt">ChatGPT subscription</option><option value="api">Claude API key (pay as you go)</option><option value="gemini">Gemini (free key from Google AI Studio)</option><option value="local">A model on this computer (Ollama, LM Studio)</option></select>
       </label>
+      <div id="local-set" class="grid2 hidden">
+        <label>Server address<input name="localUrl" autocomplete="off" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label>Model <span class="muted">one that can use tools</span><input name="localModel" autocomplete="off" placeholder="qwen3"></label>
+      </div>
+      <div class="row hidden" id="local-row"><button type="button" class="ghost" id="local-test" aria-label="Test the model on this computer">Test</button><span class="small muted" id="local-msg" role="status">With a server on this computer, nothing you say leaves it. Kestrel never switches to a cloud model by itself.</span></div>
       <div class="grid2">
         <label>Model <span class="muted">blank for the default</span><input name="model" autocomplete="off" placeholder="claude-opus-5-5"></label>
         <label>Anthropic API key <span class="tag" id="k-anthropic"></span><input name="anthropic" type="password" autocomplete="off" placeholder="Only for the API choice"></label>
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>Permissions</legend>
+      <label>When Kestrel acts
+        <select name="mode"><option value="auto">Auto: asks only before risky steps</option><option value="ask">Ask every time</option><option value="readonly">Read only: looks, never changes</option><option value="allow">Allow everything: never asks</option></select>
+      </label>
+      <p class="small muted" id="mode-note">Reads, looks, notes and edits in your projects just happen (changed files are backed up first). Deleting, installing, sending messages, paying, system settings and anything that could leak your data ask first.</p>
     </fieldset>
     <fieldset>
       <legend>Connections</legend>
@@ -77,7 +90,7 @@
         <div class="small muted" id="gemini-msg" role="status"></div>
       </div>
     </fieldset>
-    <fieldset>
+    <fieldset id="mem-set">
       <legend>Memory</legend>
       <label>Notes folder<input name="notesDir" autocomplete="off"></label>
       <label>Search model
@@ -92,9 +105,34 @@
       <div class="row"><button type="button" class="ghost" id="embed-test" aria-label="Test the search model">Test</button><span class="small muted" id="embed-msg" role="status"></span></div>
       <div class="small muted" id="embed-note"></div>
     </fieldset>
+    <fieldset>
+      <legend>Tool servers</legend>
+      <p class="muted small">Your own MCP servers, listed in mcp.json the way Claude lists them. In Auto, their tools that only read run, ones that send, pay or delete ask, and you can list any you trust under "allow".</p>
+      <div id="servers" class="conns"></div>
+      <div class="row"><button type="button" class="ghost" id="servers-edit">Edit the list</button><button type="button" class="ghost" id="servers-reload">Reconnect</button></div>
+      <div class="row"><input name="mcpKeyName" autocomplete="off" aria-label="Key name" placeholder="Key name, e.g. github"><input name="mcpKey" type="password" autocomplete="off" aria-label="Key value" placeholder="Key (kept in your system keychain)"><button type="button" class="ghost" id="mcp-key-save">Save key</button></div>
+      <div class="small muted" id="servers-msg" role="status">In mcp.json, write "keychain:github" where the key goes.</div>
+    </fieldset>
+    <fieldset id="voice-set">
+      <legend>Voice</legend>
+      <label>Talk with
+        <select name="talk"><option value="local">The brain you chose, using this computer’s own speech</option><option value="live">Gemini Live (needs a Gemini key)</option></select>
+      </label>
+      <label class="check"><input type="checkbox" name="wake"> Listen for “Hey Kestrel” (the microphone stays on; nothing is sent until you say it)</label>
+    </fieldset>
+    <fieldset>
+      <legend>Screen</legend>
+      <p class="muted small">Kestrel can look at your screen, point and draw on it, and click or type one step at a time. In Auto, buttons like Send, Pay or Delete, and keys like Enter, ask you first. Anywhere, hold <kbd>Ctrl</kbd>+<kbd class="alt">Option</kbd> and press <kbd>Space</kbd> to talk, <kbd>K</kbd> to ask about what’s on screen in a small box, <kbd>S</kbd> to show this window, or <kbd>Esc</kbd> to stop whatever Kestrel is doing. On a Mac, hold <kbd>Ctrl</kbd>+<kbd>Command</kbd> and drag around something to ask about just that.</p>
+      <div id="screen-perms" class="conns"></div>
+      <label class="check"><input type="checkbox" name="buddy"> Show what Kestrel is doing beside the pointer</label>
+      <label class="check"><input type="checkbox" name="openAtLogin"> Open Kestrel when I log in, waiting in the <span id="tray-name">menu bar</span></label>
+    </fieldset>
     <p class="small bad" id="settings-err" role="alert"></p>
     <menu><button value="cancel" class="ghost">Close</button><button type="button" class="primary" id="settings-save">Save</button></menu>
   </form>
+</dialog>
+<dialog id="guide" class="sheet" aria-labelledby="guide-title">
+  <form method="dialog"><h2 id="guide-title">How to use Kestrel</h2><div id="guide-body" class="guide"></div><menu><button value="cancel" class="primary">Done</button></menu></form>
 </dialog>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 <div id="sr" class="sr" role="status" aria-live="polite"></div>

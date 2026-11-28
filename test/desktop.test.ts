@@ -70,3 +70,25 @@ test('model files whose checksum differs are never saved', async () => {
     assert.equal(fs.existsSync(nodePath.join(dir, ...LOCAL_MODEL.repo.split('/'), first)), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('open at login starts this copy in the background, through Kestrel.app on a Mac', async () => {
+  const { loginCommand, plist, openAtLogin, setOpenAtLogin, plistFile } = await import('../src/config/login.ts');
+  assert.deepEqual(loginCommand('/Users/a/Applications/Kestrel.app/Contents/Resources/app/bin/kestrel.mjs', 'darwin'), ['/usr/bin/open', '-g', '-a', '/Users/a/Applications/Kestrel.app', '--args', '--background']);
+  assert.deepEqual(loginCommand('C:\\K\\bin\\kestrel.mjs', 'win32').slice(-3), ['C:\\K\\bin\\kestrel.mjs', 'launch', '--background']);
+  assert.match(plist(['/a & b']), /<string>\/a &amp; b<\/string>.*RunAtLoad/s);
+  const home = tmp();
+  try {
+    assert.equal(openAtLogin('darwin', home), false);
+    setOpenAtLogin(true, 'darwin', home); assert.equal(openAtLogin('darwin', home), true); assert.match(fs.readFileSync(plistFile(home), 'utf8'), /--background/);
+    setOpenAtLogin(false, 'darwin', home); assert.equal(openAtLogin('darwin', home), false);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('the notes keep _raw read-only: nothing writes there, even with nothing set in Settings', async (t) => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-raw-')), notes = nodePath.join(dir, 'notes');
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: notes }));
+  const app = new App(dir); t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const r = await app.session.call('write_file', { path: nodePath.join(notes, '_raw', 'a.md'), content: 'x' }, new AbortController().signal);
+  assert.equal(r.ok, false); assert.match(r.text, /read-only/);
+  assert.equal(fs.existsSync(nodePath.join(notes, '_raw', 'a.md')), false);
+});

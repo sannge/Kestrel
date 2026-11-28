@@ -35,9 +35,11 @@ export class CodexBrain implements Brain {
   #thread?: string;
   constructor({ bridge, url }: { bridge: McpBridge; url: () => string }) { this.#bridge = bridge; this.#url = url; }
   reset() { this.#thread = undefined; }
+  save() { return this.#thread; }
+  restore(id: unknown) { if (typeof id === 'string' && /^[\w-]{1,100}$/.test(id)) this.#thread = id; }
 
   turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
-    const prompt = this.#thread ? text : `${systemPrompt(s.home)}\n\n---\n\n${text}`;
+    const prompt = this.#thread ? text : `${systemPrompt(s)}\n\n---\n\n${text}`;
     return this.#bridge.during(s, signal, () => new Promise<void>((resolve, reject) => {
       const c = codexCmd();
       const child = spawn(c.file, [...c.pre, ...codexArgs(this.#url(), this.#thread, otherMcpServers())], { cwd: s.home, signal, shell: needsShell(c), windowsHide: true, env: { ...process.env, KESTREL_MCP_TOKEN: this.#bridge.token }, stdio: ['pipe', 'pipe', 'pipe'] });

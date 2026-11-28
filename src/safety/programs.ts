@@ -57,3 +57,15 @@ export const SUB_LOOK: Record<string, Set<string>> = {
   yarn: new Set(['list', 'info', 'why']), brew: new Set(['list', 'ls', 'info', 'search', 'outdated', 'deps', 'doctor']),
   pip: new Set(['list', 'show', 'freeze']), pip3: new Set(['list', 'show', 'freeze']), defaults: new Set(['read', 'domains', 'read-type']),
 };
+/** Network programs that only download, and the flags that make them send data instead. */
+export const FETCHERS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'irm', 'invoke-restmethod']);
+export const UPLOAD = /^(-d|--data(-\w+)?(=.*)?|-F|--form(=.*)?|-T|--upload-file(=.*)?|-X|--request(=.*)?|--post-(data|file)(=.*)?|-u|--user(=.*)?|-b|--cookie(=.*)?|-H|--header(=.*)?|-Body|-InFile|-Method|@.*)$/i;
+/** Package managers: installing or removing software always asks. */
+export const INSTALLERS = new Set(['apt', 'apt-get', 'dnf', 'yum', 'pacman', 'zypper', 'snap', 'flatpak', 'winget', 'choco', 'scoop', 'port', 'gem', 'cargo', 'go', 'uv', 'conda', 'mas', 'softwareupdate', 'bun', 'deno', 'pipx']);
+export const INSTALL = /^(install|i|in|add|uninstall|remove|rm|un|upgrade|update|up|ci|link|unlink|publish|tap|untap|reinstall|global|dlx|get)$/i;
+/** Programs that download a package and run it straight away. */
+export const RUNS_PACKAGES = new Set(['npx', 'pnpx', 'bunx', 'uvx']);
+/** Git subcommands that can throw away work or rewrite history. */
+export const GIT_DESTROY = /^(clean|restore|filter-branch|filter-repo|gc|prune|reflog|update-ref|replace|rm)$/;
+/** ...and the ones that do only with these arguments. */
+export const GIT_DESTROY_IF: Record<string, RegExp> = { reset: /^--(hard|merge|keep)$/, checkout: /^(-f|--force|--discard-changes|--|\.|-B)$/, switch: /^(-f|--force|--discard-changes|-C)$/, stash: /^(drop|clear)$/, branch: /^(-D|--delete)$/ };

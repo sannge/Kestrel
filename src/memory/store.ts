@@ -89,6 +89,18 @@ export class Memory {
     await this.sync();
     return rel;
   }
+
+  /** Removes saved facts (inbox lines) that contain `text`, and says which. Other notes are the user's to edit. */
+  async forget(text: string): Promise<string[]> {
+    const dir = nodePath.join(this.notes, 'inbox'), needle = text.toLowerCase(), gone: string[] = [];
+    for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.md')) : []) {
+      const file = nodePath.join(dir, name), lines = fs.readFileSync(file, 'utf8').split('\n');
+      const keep = lines.filter((l) => !(l.startsWith('- ') && l.toLowerCase().includes(needle) && gone.push(l.slice(2))));
+      if (keep.length !== lines.length) fs.writeFileSync(file, keep.join('\n'));
+    }
+    if (gone.length) await this.sync();
+    return gone;
+  }
 }
 
 function* walk(dir: string): Generator<string> {
