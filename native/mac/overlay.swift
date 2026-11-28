@@ -5,6 +5,8 @@
 import AppKit
 
 let ACCENT = NSColor(srgbRed: 0.145, green: 0.49, blue: 0.878, alpha: 1) // #257de0
+// Only the README recording (scripts/overlay-demo.ts) sets this; Kestrel removes it before it starts the helper.
+let SHARING: NSWindow.SharingType = ProcessInfo.processInfo.environment["KESTREL_DEMO_CAPTURE"] == "1" ? .readOnly : .none
 
 final class Canvas: NSView {
   var origin = CGPoint.zero, shapes: [[String: Any]] = [], dot: CGPoint?, label = ""
@@ -18,7 +20,6 @@ final class Canvas: NSView {
     s.draw(at: NSPoint(x: r.minX + 9, y: r.minY + 4))
   }
   override func draw(_ dirty: NSRect) {
-    ACCENT.setStroke()
     for s in shapes {
       let p = local(num(s["x"]) ?? 0, num(s["y"]) ?? 0), w = num(s["w"]) ?? 0, h = num(s["h"]) ?? 0, text = s["text"] as? String ?? ""
       let path = NSBezierPath(); path.lineWidth = 3; path.lineCapStyle = .round; path.lineJoinStyle = .round
@@ -32,7 +33,7 @@ final class Canvas: NSView {
         for d in [2.6, -2.6] { path.move(to: q); path.line(to: CGPoint(x: q.x + 14 * cos(a + d), y: q.y + 14 * sin(a + d))) }
       default: break
       }
-      path.stroke()
+      ACCENT.setStroke(); path.stroke() // set each time: drawing a label's text leaves the stroke colour white
       if !text.isEmpty { pill(text, at: CGPoint(x: p.x, y: max(0, p.y - 30))) }
     }
     guard let d = dot else { return }
@@ -59,7 +60,7 @@ final class Canvas: NSView {
     layers = NSScreen.screens.map { screen in
       let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
       w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false; w.ignoresMouseEvents = true; w.isReleasedWhenClosed = false
-      w.level = .screenSaver; w.sharingType = .none; w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+      w.level = .screenSaver; w.sharingType = SHARING; w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
       let c = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
       c.origin = CGDisplayBounds(id).origin
