@@ -16,6 +16,7 @@ class Overlay : Form {
   DateTime clearAt = DateTime.MinValue, pointUntil = DateTime.MinValue;
   bool buddyOn; string buddyText = "", pointLabel = ""; PointF target; PointF? dot;
   readonly Timer timer = new Timer { Interval = 33 };
+  NotifyIcon tray;
 
   public Overlay() {
     FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
@@ -29,9 +30,19 @@ class Overlay : Form {
     base.OnHandleCreated(e);
     Native.SetWindowDisplayAffinity(Handle, 0x11); // never in screen pictures
     Native.RegisterHotKey(Handle, 1, 0x1 | 0x2 | 0x4000, 0x20); // Ctrl+Alt+Space, no repeats
+    // Kestrel by the clock, so it keeps running (reminders, the talk key) after its window is closed.
+    string ico = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\..\assets\kestrel.ico"), dash = "-";
+    tray = new NotifyIcon { Text = "Kestrel", Icon = System.IO.File.Exists(ico) ? new Icon(ico) : SystemIcons.Application, ContextMenuStrip = new ContextMenuStrip() };
+    foreach (string[] p in new[] { new[] { "Open Kestrel", "open" }, new[] { "Talk (Ctrl+Alt+Space)", "talk" }, new[] { dash, "" }, new[] { "Quit Kestrel", "quit" } }) {
+      string ev = p[1];
+      if (p[0] == dash) tray.ContextMenuStrip.Items.Add(new ToolStripSeparator()); else tray.ContextMenuStrip.Items.Add(p[0], null, delegate { Event(ev); });
+    }
+    tray.DoubleClick += delegate { Event("open"); }; tray.Visible = true;
   }
+  static void Event(string e) { Program.Send(new Dictionary<string, object> { { "event", e } }); }
+  protected override void OnFormClosed(FormClosedEventArgs e) { if (tray != null) tray.Dispose(); base.OnFormClosed(e); } // no ghost icon left behind
   protected override void WndProc(ref Message m) {
-    if (m.Msg == 0x0312) Program.Send(new Dictionary<string, object> { { "event", "talk" } });
+    if (m.Msg == 0x0312) Event("talk");
     base.WndProc(ref m);
   }
   internal void Ui(Action a) { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); }

@@ -23,10 +23,13 @@ export async function showRunning(dir: string): Promise<boolean> {
   } catch { return false; }
 }
 
+/** Whether a Kestrel is running, without asking it for a window (a start at login when one already is). */
+export function isRunning(dir: string): boolean { try { process.kill((JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance).pid, 0); return true; } catch { return false; } }
+
 /** Starts Kestrel in the background with no console window, logging to kestrel.log, and returns at once.
  *  It runs from the home folder, so neither it nor the browser it opens holds the app folder open during an update. */
-export function startDetached(dir: string, entry: string): void {
+export function startDetached(dir: string, entry: string, args: string[] = []): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const log = fs.openSync(nodePath.join(dir, 'kestrel.log'), 'a');
-  spawn(process.execPath, [...process.execArgv, entry], { cwd: os.homedir(), detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
+  spawn(process.execPath, [...process.execArgv, entry, ...args], { cwd: os.homedir(), detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
 }

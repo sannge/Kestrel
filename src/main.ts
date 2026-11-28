@@ -1,5 +1,6 @@
 // kestrel                  start and open the window (or bring up the one already running); quits when it closes
 // kestrel launch           the same, in the background with no console: what the desktop shortcut runs
+// kestrel launch --background   start with no window (open at login): it waits in the menu bar or notification area
 // kestrel --no-open        start and print the link
 // kestrel audit verify     check that the audit log has not been edited
 // kestrel key anthropic|gemini   save an API key in the OS keychain (typed, not echoed)
@@ -10,9 +11,9 @@ import { openWindow } from './server/window.ts';
 import { verify } from './audit/log.ts';
 import { setSecret } from './config/secrets.ts';
 import { dataDir } from './config/dirs.ts';
-import { showRunning, startDetached, writeInstance } from './server/instance.ts';
+import { isRunning, showRunning, startDetached, writeInstance } from './server/instance.ts';
 
-const [cmd, arg] = process.argv.slice(2);
+const [cmd, arg] = process.argv.slice(2), background = process.argv.includes('--background');
 
 async function readHidden(prompt: string): Promise<string> {
   process.stdout.write(prompt);
@@ -37,26 +38,27 @@ if (cmd === 'audit') {
 } else if (cmd === 'key' && (arg === 'anthropic' || arg === 'gemini')) {
   setSecret(`${arg}_api_key`, (await readHidden(`Paste your ${arg === 'gemini' ? 'Gemini' : 'Anthropic'} API key (hidden): `)).trim());
   console.log('Saved in your system keychain.');
-} else if (await showRunning(dataDir())) { // one Kestrel at a time, so one writer for the audit log
+} else if (background ? isRunning(dataDir()) : await showRunning(dataDir())) { // one Kestrel at a time, so one writer for the audit log
   console.log('Kestrel is already running: opened its window.');
 } else if (cmd === 'launch') {
-  startDetached(dataDir(), process.argv[1]!);
+  startDetached(dataDir(), process.argv[1]!, background ? ['--background'] : []);
 } else {
   const app = new App();
   let browser: ReturnType<typeof openWindow>, quitting = false;
   const quit = async () => { if (quitting) return; quitting = true; forget(); browser?.kill(); app.close(); await srv.close(); process.exit(0); };
   // A later window joins the first browser process and its own process exits at once, so keep the first one to close on quit.
   const show = () => { const b = openWindow(srv.openUrl, nodePath.join(app.dir, 'window')); if (!browser || browser.exitCode !== null) browser = b; };
-  // With reminders or tasks waiting, closing the window leaves Kestrel running in the background to deliver them.
-  const idle = () => { if (!app.jobs.list.length) void quit(); };
+  // Closing the window leaves Kestrel running when it has a menu bar icon, or reminders and tasks to deliver.
+  const idle = () => { if (!app.jobs.list.length && !app.screenAccess) void quit(); };
   const srv = await startServer(app, undefined, cmd === '--no-open' ? {} : { show, onIdle: idle });
   const forget = writeInstance(app.dir, { port: Number(new URL(srv.url).port), pid: process.pid, key: srv.launchKey });
-  void app.startScreen(); // the talk key and the buddy; it never holds up the window
+  app.screen.on('open', () => show()).on('quit', () => void quit());
+  void app.startScreen(); // the menu bar icon, the talk key and the buddy; it never holds up the window
   await Promise.all([app.syncMemory().catch(() => {}), app.startServers().catch((e) => console.error('[kestrel] tool servers:', e))]);
   app.startJobs();
   console.log(`Kestrel is running at ${srv.url}  (brain: ${app.settings.brain}, notes: ${app.settings.notesDir})`);
   if (cmd === '--no-open') console.log(`Open this link to start: ${srv.openUrl}`);
-  else show();
+  else if (!background) show();
   process.on('SIGINT', quit); process.on('SIGTERM', quit);
   process.on('unhandledRejection', (e) => console.error('[kestrel] unhandled:', e)); // logged to kestrel.log, never a silent exit
 }

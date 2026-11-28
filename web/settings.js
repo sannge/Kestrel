@@ -51,9 +51,10 @@ export function settings({ $, el, api, toast, getState, refresh }) {
   const PERMS = [{ what: 'screen', name: 'Screen Recording', why: 'to look at your screen' }, { what: 'control', name: 'Accessibility', why: 'to click and type for you' }];
   const screen = (r) => {
     const box = $('#screen-perms'), a = r?.access;
-    form.buddy.checked = r?.buddy ?? true; form.buddy.closest('label').hidden = !a;
+    form.buddy.checked = r?.buddy ?? true; form.openAtLogin.checked = !!r?.openAtLogin;
+    for (const f of [form.buddy, form.openAtLogin]) f.closest('label').hidden = !a;
     if (!a) return box.replaceChildren(el('div', 'small muted', 'Screen control isn’t installed on this computer. Reinstall Kestrel to add it.'));
-    $('#talk-alt').textContent = a.platform === 'mac' ? 'Option' : 'Alt';
+    $('#talk-alt').textContent = a.platform === 'mac' ? 'Option' : 'Alt'; $('#tray-name').textContent = a.platform === 'mac' ? 'menu bar' : 'notification area';
     if (a.platform !== 'mac') return box.replaceChildren(el('div', 'small good', 'Ready. Windows needs no extra permission.'));
     box.replaceChildren(...PERMS.map((p) => {
       const row = el('div', 'row'), on = a[p.what];
@@ -80,7 +81,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     try {
       if (form.brain.value !== getState().brain) await api('/api/brain', { id: form.brain.value });
       if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
-      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed(), buddy: form.buddy.checked });
+      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed(), buddy: form.buddy.checked, ...(form.openAtLogin.closest('label').hidden ? {} : { openAtLogin: form.openAtLogin.checked }) });
       if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
       if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
       dlg.close(); toast('Saved.'); refresh();

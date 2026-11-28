@@ -22,7 +22,7 @@ func request(_ what: String) {
 
 @MainActor func handle(_ m: [String: Any]) async throws -> [String: Any] {
   switch m["cmd"] as? String ?? "" {
-  case "hello": Hotkey.install(); Overlay.shared.start(); return access()
+  case "hello": Hotkey.install(); Overlay.shared.start(); Tray.shared.install(); return access()
   case "request": request(m["what"] as? String ?? ""); return access()
   case "front": return front().json
   case "look": return try await look(maxEdge: num(m["maxEdge"]) ?? 1568, wantControls: m["controls"] as? Bool ?? true)

@@ -14,6 +14,7 @@ import { LIVE_WS, liveSetup, mintLiveToken, pickLiveModel } from './live.ts';
 import { verify } from '../audit/log.ts';
 import { accountRoutes } from './accounts.ts';
 import { editFile } from './window.ts';
+import { openAtLogin, setOpenAtLogin } from '../config/login.ts';
 
 const WEB = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'viz.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
@@ -65,7 +66,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, state(app));
       if (req.method === 'GET' && url.pathname === '/api/history') return send(200, app.history.slice(-200));
-      if (req.method === 'GET' && url.pathname === '/api/screen') return send(200, { access: await app.screenStatus(), buddy: app.settings.buddy });
+      if (req.method === 'GET' && url.pathname === '/api/screen') return send(200, { access: await app.screenStatus(), buddy: app.settings.buddy, openAtLogin: openAtLogin() });
       if (req.method === 'GET' && url.pathname === '/api/memory') { await app.syncMemory(); return send(200, await app.memory.search(url.searchParams.get('q') ?? '', 8)); }
       if (req.method !== 'POST' || req.headers.origin !== origin) return send(405, { error: 'not allowed' });
       const b = (await body(req)) as Record<string, any>;
@@ -85,6 +86,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           const model = b.model === undefined ? app.settings.model : b.model || undefined;
           if (model !== app.settings.model) app.forgetBrains();
           Object.assign(app.settings, { notesDir, model }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {});
+          if (typeof b.openAtLogin === 'boolean' && b.openAtLogin !== openAtLogin()) setOpenAtLogin(b.openAtLogin);
           saveSettings(app.settings, app.dir);
           if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
           return send(200, state(app));

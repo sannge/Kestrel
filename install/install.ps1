@@ -26,6 +26,7 @@ param([switch]$Uninstall, [string]$Package)
     $Links | Where-Object { Test-Path $_ } | Remove-Item -Force
     if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
     if (Test-Path $Reg) { Remove-Item $Reg -Force }
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Kestrel -ErrorAction SilentlyContinue # open at login
     Write-Host "Kestrel is removed. Your settings and history are still in $Data; delete that folder to remove them too."
     return
   }

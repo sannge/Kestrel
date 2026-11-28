@@ -20,7 +20,7 @@ stop_running() { # only the Kestrel that wrote instance.json, never an unrelated
 
 if [ "${1:-}" = --uninstall ]; then
   stop_running
-  rm -rf "$BUNDLE"; [ -L "$LINK" ] && rm -f "$LINK"
+  rm -rf "$BUNDLE"; [ -L "$LINK" ] && rm -f "$LINK"; rm -f ~/Library/LaunchAgents/io.github.sannge.kestrel.plist
   echo "Kestrel is removed. Your settings and history are still in $DATA; delete that folder to remove them too."
   exit 0
 fi
@@ -63,7 +63,7 @@ cat > "$BUNDLE/Contents/MacOS/Kestrel" <<LAUNCH
 #!/bin/sh
 R="\$(dirname "\$0")/../Resources"; N="\$R/node"
 [ -x "\$N" ] || N="$NODE"; [ -x "\$N" ] || N=\$(PATH="/opt/homebrew/bin:/usr/local/bin:\$PATH" command -v node)
-exec "\$N" --disable-warning=ExperimentalWarning "\$R/app/bin/kestrel.mjs" launch
+exec "\$N" --disable-warning=ExperimentalWarning "\$R/app/bin/kestrel.mjs" launch "\$@"
 LAUNCH
 chmod +x "$BUNDLE/Contents/MacOS/Kestrel"
 if [ -n "$PKG" ]; then codesign --force --sign - "$BUNDLE"; echo "Built $BUNDLE"; exit 0; fi
