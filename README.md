@@ -9,10 +9,10 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/main-dark.png">
-  <img alt="Kestrel's window: a memory search that found the car note from the word vehicle, steps on the right where a note edit ran in Auto and replacing a file elsewhere waits for your yes" src="docs/screenshots/main.png">
+  <img alt="Kestrel's window: a memory search for when the vehicle needs maintenance, steps on the right where reads, a command and a note edit ran in Auto, and replacing budget.txt waits for your yes" src="docs/screenshots/main.png">
 </picture>
 
-<sub>The real app, rendered in CI with demo notes: memory search found the car note from "vehicle", a read and a note edit ran straight away in Auto (the note was backed up first), and replacing a file outside your notes waits for your yes.</sub>
+<sub>The real app in Auto, rendered in CI with demo notes: a search, a read, a command and a note edit ran straight away (the note was backed up first), and replacing a file outside your notes and projects waits for your yes.</sub>
 
 New to it? Press **?** at the top of the window for the built-in guide: what Kestrel does and what to do for each feature. It's the same text as [web/guide.md](web/guide.md).
 
