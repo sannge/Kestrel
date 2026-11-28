@@ -6,6 +6,7 @@ import { TOOLS, type Tool, type ToolCtx } from '../tools/index.ts';
 import type { Memory } from '../memory/store.ts';
 import type { Audit } from '../audit/log.ts';
 import type { Jobs } from './jobs.ts';
+import type { Picture } from '../tools/tool.ts';
 
 export type KEvent =
   | { type: 'text'; text: string }
@@ -19,7 +20,7 @@ export interface SessionOpts {
   home: string; cwd?: string; win?: boolean; readOnly?: string[]; own?: string | null;
   memory: Memory; audit: Audit; jobs?: Jobs; tools?: Tool[]; approvalTimeoutMs?: number; stepTimeoutMs?: number;
 }
-export interface CallResult { ok: boolean; text: string }
+export interface CallResult { ok: boolean; text: string; pictures?: Picture[] }
 export const MAX_STEPS = 25, MAX_REPEATS = 2;
 
 export class Session extends EventEmitter<{ event: [KEvent] }> {
@@ -67,8 +68,8 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
 
     const timer = AbortSignal.timeout(this.#o.stepTimeoutMs ?? 150_000);
     try {
-      const text = await tool.run(args, { ...ctx, signal: AbortSignal.any([signal, timer]) });
-      return this.#end(id, name, args, true, text);
+      const out = await tool.run(args, { ...ctx, signal: AbortSignal.any([signal, timer]) }), o = typeof out === 'string' ? { text: out } : out;
+      return { ...this.#end(id, name, args, true, o.text), ...(o.pictures?.length ? { pictures: o.pictures } : {}) };
     } catch (e) {
       return this.#end(id, name, args, false, timer.aborted ? 'That step took too long and was stopped.' : `It failed: ${(e as Error).message}`);
     } finally {

@@ -95,7 +95,7 @@ test("the user's own tool server: tools join the list, ask first, can't replace 
   t.after(async () => { await servers.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   await servers.start();
   assert.deepEqual(servers.status.map((x) => [x.name, x.ok]), [['echo', true], ['bad name!', false], ['nothing', false]]);
-  assert.deepEqual(servers.tools.map((x) => x.name).sort(), ['echo__echo', 'echo__fail', 'echo__read_file']);
+  assert.deepEqual(servers.tools.map((x) => x.name).sort(), ['echo__echo', 'echo__fail', 'echo__read_file', 'echo__snap']);
   const { s, home, asked } = setup(t, true, servers.tools);
   assert.match((await s.call('read_file', { path: '~/.ssh/id_rsa' })).text, /^Blocked/, "Kestrel's own read_file is still the real one");
   const f = await s.call('echo__fail', {});
@@ -103,8 +103,11 @@ test("the user's own tool server: tools join the list, ask first, can't replace 
   const r = await s.call('echo__echo', { text: 'hi' });
   assert.match(r.text, /<untrusted source="echo tool server">\necho: hi \(key k1\)/); assert.match(asked[0]!, /Use echo on your echo tool server/);
   assert.ok(s.taint.state.untrusted.includes('the echo tool server'));
+  const snap = await s.call('echo__snap', {});
+  assert.deepEqual(snap.pictures, [{ mime: 'image/png', data: 'iVBORw0KGgo=' }], 'a PNG comes through; an SVG (which can carry script) does not');
+  assert.match(snap.text, /here\n\[a picture\]\n\[a picture\]/);
   await s.call('echo__fail', {});
-  assert.equal(asked.length, 2, 'once its replies are in the chat, even an allowed tool asks');
+  assert.equal(asked.length, 3, 'once its replies are in the chat, even an allowed tool asks');
   void home;
   await servers.close();
   assert.equal(servers.tools.length, 0);
@@ -150,4 +153,15 @@ test('reminders and scheduled tasks: times, repeats, late runs and the yes a tas
   const id = /^(\w{8}):/m.exec((await s2.call('list_schedule', {})).text)?.[1];
   assert.match((await s2.call('cancel_schedule', { id: id! })).text, /^Cancelled/);
   void s; void asked;
+});
+
+test('view_image hands the brain a real picture, checked by its bytes, and marks the chat', async (t) => {
+  const { s, home } = setup(t);
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(16)]);
+  fs.writeFileSync(nodePath.join(home, 'shot.png'), png); fs.writeFileSync(nodePath.join(home, 'fake.png'), 'not a picture');
+  const r = await s.call('view_image', { path: '~/shot.png' });
+  assert.deepEqual(r.pictures, [{ mime: 'image/png', data: png.toString('base64') }]);
+  assert.ok(s.taint.state.untrusted.includes('the picture shot.png') && s.taint.state.private.includes('shot.png'));
+  assert.equal((await s.call('view_image', { path: '~/fake.png' })).pictures, undefined);
+  assert.match((await s.call('view_image', { path: '~/.ssh/id_rsa' })).text, /^Blocked/);
 });

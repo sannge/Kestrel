@@ -100,7 +100,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         case '/api/live/tool': { // only for the chat voice mode was started in, and only until Stop or New chat
           const live = app.live;
           if (!live || live.session !== app.session) return send(409, { error: 'Voice mode was stopped. Start it again.' });
-          return send(200, await live.session.call(String(b.name), b.args ?? {}, live.stop.signal));
+          { const { ok, text } = await live.session.call(String(b.name), b.args ?? {}, live.stop.signal); return send(200, { ok, text }); }
         }
         default: return send(404, { error: 'not found' });
       }

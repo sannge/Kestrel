@@ -84,3 +84,17 @@ test('MCP bridge: wrong token or no running turn gets nothing; the right token r
   });
   assert.ok(events.some((e) => e.type === 'tool' && e.level === 'block'));
 });
+
+test('API brain: a picture from a tool goes to Claude as an image, and is left out of the saved chat', async (t) => {
+  const { s, home } = session(t);
+  fs.writeFileSync(nodePath.join(home, 'a.png'), Buffer.from('89504e470d0a1a0a00', 'hex'));
+  const replies: any[] = [{ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'u1', name: 'view_image', input: { path: '~/a.png' } }] }, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'A dot.' }] }];
+  const sent: any[] = [];
+  const client: any = { beta: { messages: { stream: (req: any) => { sent.push(structuredClone(req)); const r = replies.shift(); return { on: () => {}, finalMessage: async () => r }; } } } };
+  const brain = new ApiBrain({ client });
+  await brain.turn('what is in a.png', s, new AbortController().signal);
+  const result = sent[1].messages.at(-1).content[0];
+  assert.deepEqual(result.content[1], { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoA' } });
+  assert.doesNotMatch(JSON.stringify(brain.save()), /iVBORw0KGgoA/);
+  assert.match(JSON.stringify(brain.save()), /not kept after a restart/);
+});

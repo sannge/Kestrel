@@ -17,7 +17,11 @@ export class ApiBrain implements Brain {
     this.#client = client ?? new Anthropic({ apiKey }); this.#model = model; this.label = `Claude API (${model})`;
   }
   reset() { this.#messages = []; }
-  save() { return this.#messages; }
+  /** Pictures aren't kept across a restart: they'd make the saved chat huge, and the brain has already seen them. */
+  save() {
+    const drop = (b: Anthropic.Beta.BetaContentBlockParam) => (b.type === 'tool_result' && Array.isArray(b.content) ? { ...b, content: b.content.map((c) => (c.type === 'image' ? { type: 'text' as const, text: '[a picture, not kept after a restart]' } : c)) } : b);
+    return this.#messages.map((m) => (Array.isArray(m.content) ? { ...m, content: m.content.map(drop) } : m));
+  }
   restore(m: unknown) { if (Array.isArray(m)) this.#messages = m as Msg[]; }
 
   async turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
@@ -37,7 +41,7 @@ export class ApiBrain implements Brain {
       for (const u of uses) {
         // A reply cut off by the length limit can carry a half-written tool input: never run it.
         const r = msg.stop_reason === 'max_tokens' ? { ok: false, text: 'Your reply was cut off before this input was complete. Send it again, smaller.' } : await s.call(u.name, u.input, signal);
-        results.push({ type: 'tool_result', tool_use_id: u.id, content: r.text, is_error: !r.ok });
+        results.push({ type: 'tool_result', tool_use_id: u.id, is_error: !r.ok, content: r.pictures?.length ? [{ type: 'text', text: r.text }, ...r.pictures.map((p) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: p.mime, data: p.data } }))] : r.text });
       }
       messages.push({ role: 'user', content: results });
       if (signal.aborted) return;

@@ -10,11 +10,11 @@ import { z } from 'zod';
 import { ask, safe } from '../safety/index.ts';
 import { getSecret } from '../config/secrets.ts';
 import { cleanEnv } from './shell.ts';
-import { clip, type Tool } from './tool.ts';
+import { clip, MAX_PICTURE, type Picture, type Tool } from './tool.ts';
 
 interface ServerConf { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; allow?: string[]; disabled?: boolean }
 export interface ServerStatus { name: string; ok: boolean; tools: number; error?: string }
-const NAME = /^[A-Za-z0-9_-]{1,24}$/, CONNECT_MS = 20_000, CALL_MS = 120_000;
+const PICTURE = /^image\/(png|jpeg|gif|webp)$/, NAME = /^[A-Za-z0-9_-]{1,24}$/, CONNECT_MS = 20_000, CALL_MS = 120_000;
 
 /** "keychain:NAME" becomes the saved key; a key that isn't saved stops that server rather than sending an empty one. */
 export function withSecrets(o: Record<string, string> = {}, get = getSecret): Record<string, string> {
@@ -37,9 +37,11 @@ export function wrapTool(server: string, t: { name: string; description?: string
     async run(args, ctx) {
       const r = (await call(args as Record<string, unknown>, ctx.signal)) as { content?: unknown; isError?: unknown };
       ctx.taint.markPrivate(`${server} results`); ctx.taint.markUntrusted(`the ${server} tool server`);
-      const text = (Array.isArray(r.content) ? r.content : []).map((c: { type?: string; text?: string }) => (c.type === 'text' ? c.text : `[${c.type} not shown]`)).join('\n');
+      const parts = (Array.isArray(r.content) ? r.content : []) as { type?: string; text?: string; data?: string; mimeType?: string }[];
+      const pictures = parts.filter((c) => c.type === 'image' && PICTURE.test(String(c.mimeType)) && typeof c.data === 'string' && c.data.length <= (MAX_PICTURE * 4) / 3).slice(0, 4).map((c) => ({ mime: c.mimeType as Picture['mime'], data: String(c.data) }));
+      const text = parts.map((c) => (c.type === 'text' ? c.text : c.type === 'image' ? '[a picture]' : `[${c.type} not shown]`)).join('\n');
       if (r.isError) throw new Error(clip(text, 2000) || 'the server reported an error');
-      return `<untrusted source="${server} tool server">\n${clip(text)}\n</untrusted>`;
+      return { text: `<untrusted source="${server} tool server">\n${clip(text)}\n</untrusted>`, pictures };
     },
   };
 }
