@@ -38,7 +38,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
 
   $('#open-settings').onclick = async () => {
     const s = getState();
-    form.notesDir.value = s.settings.notesDir; form.model.value = s.settings.model ?? ''; form.anthropic.value = form.gemini.value = form.embedKey.value = '';
+    form.brain.value = s.brain; form.notesDir.value = s.settings.notesDir; form.model.value = s.settings.model ?? ''; form.anthropic.value = form.gemini.value = form.embedKey.value = '';
     const e = s.settings.embed ?? { kind: 'builtin' };
     form.embedKind.value = e.kind; form.embedUrl.value = e.url ?? 'http://127.0.0.1:11434/v1'; form.embedModel.value = e.model ?? 'nomic-embed-text'; form.embedDim.value = e.dim ?? 768;
     $('#embed-note').textContent = e.kind === 'builtin' && !s.builtinEmbed ? 'The built-in model is not installed yet, so basic search is used.' : `In use: ${s.embedder}`;
@@ -49,6 +49,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
   dlg.onclose = async () => {
     if (dlg.returnValue !== 'save') return;
     try {
+      if (form.brain.value !== getState().brain) await api('/api/brain', { id: form.brain.value });
       if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
       await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || undefined, embed: embed() });
       if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });

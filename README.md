@@ -18,7 +18,7 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 
 | | |
 |---|---|
-| **🔑 Your own subscriptions**<br/>Sign in to Claude or ChatGPT from Settings with each provider's own page. Switch brains mid-day; the Claude API works too. | **🎙️ Talk to it**<br/>Gemini Live voice. Your key never leaves your computer: the session runs on a one-use token locked to Kestrel's tools. |
+| **🔑 Your own subscriptions**<br/>Sign in to Claude or ChatGPT from Settings with each provider's own page. Pick which one thinks in Settings; a Claude API key works too. | **🎙️ Talk to it**<br/>Gemini Live voice. Your key never leaves your computer: the session runs on a one-use token locked to Kestrel's tools. |
 | **🧠 Remembers your notes**<br/>Plain Markdown, indexed in SQLite by words and by meaning, with a small model that runs on your computer. | **🛡️ One safety door**<br/>Every tool call is checked. Safe steps run, risky ones ask you once, dangerous ones never run. |
 | **🧯 Leak and injection guard**<br/>Once your files are in the chat, sending anything out asks first. Once web text is in, every action asks first. | **🖥️ A real desktop app**<br/>A .dmg or .exe download, or a one-line install. An icon in Applications or the Start menu, one running copy, quits when you close it. |
 
@@ -71,6 +71,7 @@ Open **Settings** (the gear at the top). No terminal needed.
 
 | Row | What it does |
 |---|---|
+| **Thinks with** | Your Claude subscription, your ChatGPT subscription, or a Claude API key. Every choice uses the same safety door. |
 | **Claude subscription** | **Sign in** opens Claude's own sign-in page in your browser. **Test** makes Claude read a throwaway file through Kestrel's tools and checks the answer. |
 | **ChatGPT subscription** | The same, with ChatGPT's own sign-in page. |
 | **Gemini key** | Paste it once; it goes to your system keychain and is never shown again. **Test** opens a short voice session. |

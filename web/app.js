@@ -77,12 +77,7 @@ function onEvent(e) {
 
 async function refresh() {
   state = await api('/api/state');
-  const nav = $('#brains'); nav.replaceChildren();
-  for (const b of state.brains) {
-    const btn = el('button'); btn.append(b.label, el('small', '', b.note)); btn.setAttribute('aria-pressed', String(b.id === state.brain));
-    btn.onclick = async () => { await api('/api/brain', { id: b.id }).catch((e) => toast(e.message)); refresh(); };
-    nav.append(btn);
-  }
+  $('#brain-label').textContent = state.brains.find((b) => b.id === state.brain)?.label ?? '';
   shield(); busy(state.running);
   $('#audit').textContent = state.audit.ok ? `Audit log: ${state.audit.lines} entries, unbroken` : `Audit log was changed at entry ${state.audit.brokenAt}`;
   $('#k-anthropic').textContent = state.keys.anthropic ? 'saved' : ''; $('#k-gemini').textContent = state.keys.gemini ? 'saved' : '';

@@ -11,7 +11,6 @@
 <body>
 <header class="bar">
   <div class="brand"><img src="/icon.svg" alt=""><span>Kestrel</span></div>
-  <nav class="brains" id="brains" aria-label="Which AI thinks"></nav>
   <div class="bar-end">
     <button class="icon" id="theme" title="Light or dark" aria-label="Switch theme"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
     <button class="icon" id="open-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5z"/></svg></button>
@@ -61,6 +60,9 @@
 <dialog id="settings" class="sheet">
   <form method="dialog" id="settings-form">
     <h2>Settings</h2>
+    <label>Thinks with
+      <select name="brain"><option value="claude">Claude subscription</option><option value="chatgpt">ChatGPT subscription</option><option value="api">Claude API key (pay as you go)</option></select>
+    </label>
     <fieldset>
       <legend>Connections <span class="muted small">your own sign-ins; Kestrel never sees a password</span></legend>
       <div id="conns" class="conns"></div>
