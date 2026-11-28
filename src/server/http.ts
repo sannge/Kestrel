@@ -38,7 +38,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
   const watch = (ms = idleMs) => { clearTimeout(idle); if (!clients.size && opts.onIdle) idle = setTimeout(() => !clients.size && opts.onIdle!(), ms); };
   watch(idleMs * 8);
   let talk = false; // the talk key with no window open: open one, and start voice once it connects
-  app.on((e) => { if (e.type === 'talk' && !clients.size) { talk = true; opts.show?.(); } const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
+  app.on((e) => { if (!clients.size && (e.type === 'talk' || e.type === 'approval')) { talk ||= e.type === 'talk'; opts.show?.(); } const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
   let origin = '';
 
   const server = http.createServer(async (req, res) => {
@@ -76,6 +76,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         case '/api/servers/edit': if (!fs.existsSync(app.servers.file)) fs.writeFileSync(app.servers.file, '{\n  "mcpServers": {}\n}\n', { mode: 0o600 }); editFile(app.servers.file); return send(200);
         case '/api/servers': if (app.running) return send(409, { error: 'Still working on the last message.' }); await app.startServers(); return send(200, state(app));
         case '/api/screen/allow': if (!['screen', 'control'].includes(b.what)) return send(400); return send(200, { access: await app.screenStatus(b.what) });
+        case '/api/talk': if (!app.talk) return send(400, { error: 'Talking on this computer needs the Mac or Windows app.' }); void app.talk.toggle(); return send(200);
         case '/api/new': app.reset(); return send(200);
         case '/api/approve': return send(app.session.approvals.answer(String(b.id), String(b.key), b.yes === true) ? 200 : 410);
         case '/api/brain': if (!['claude', 'chatgpt', 'api'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
@@ -85,7 +86,8 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           if (b.model !== undefined && b.model !== null && (typeof b.model !== 'string' || b.model.length > 100)) return send(400, { error: 'That model name doesn’t look right.' });
           const model = b.model === undefined ? app.settings.model : b.model || undefined;
           if (model !== app.settings.model) app.forgetBrains();
-          Object.assign(app.settings, { notesDir, model }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {});
+          Object.assign(app.settings, { notesDir, model }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {});
+          app.talk?.rearm();
           if (typeof b.openAtLogin === 'boolean' && b.openAtLogin !== openAtLogin()) setOpenAtLogin(b.openAtLogin);
           saveSettings(app.settings, app.dir);
           if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
@@ -126,7 +128,7 @@ function state(app: App) {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
     brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }],
-    servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(),
+    servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(), localTalk: !!app.talk,
   };
 }
 function body(req: http.IncomingMessage): Promise<unknown> {

@@ -96,6 +96,8 @@ function onEvent(e) {
   else if (e.type === 'error') { endBot(); sayError(e.message); }
   else if (e.type === 'login') onLogin(e);
   else if (e.type === 'talk') { if (!voice.on) vbtn.click(); }
+  else if (e.type === 'listen') { vbtn.classList.toggle('on', e.on); announce(e.on ? 'Listening' : 'Stopped listening'); }
+  else if (e.type === 'heard') { heard ??= say('user', ''); heard.textContent = e.text; if (e.final) { if (!e.text) heard.remove(); heard = null; } }
   else if (e.type === 'turn') { busy(e.running); if (e.brain) $('#brain-label').textContent = e.brain; }
 }
 
@@ -176,7 +178,8 @@ const voice = new Voice({
   onSaid: (t) => { heard = null; addText(t); },
   onTurnEnd: () => { heard = null; endBot(); },
 });
-vbtn.onclick = () => (voice.on ? voice.stop() : voice.start().catch((e) => { voice.stop(); sayError(e.message); }));
+// The chosen brain listening through this computer, or Gemini Live when that's picked (or there's no helper).
+vbtn.onclick = () => (state?.localTalk && state.settings.talk !== 'live' ? api('/api/talk', {}).catch((e) => sayError(e.message)) : voice.on ? voice.stop() : voice.start().catch((e) => { voice.stop(); sayError(e.message); }));
 
 const events = new EventSource('/api/events');
 events.onmessage = (m) => onEvent(JSON.parse(m.data));

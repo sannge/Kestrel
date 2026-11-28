@@ -44,6 +44,8 @@ static class Program {
         var shapes = new List<Dictionary<string, object>>(); object list;
         if (m.TryGetValue("shapes", out list) && list is IEnumerable) foreach (object s in (IEnumerable)list) { var d = s as Dictionary<string, object>; if (d != null && shapes.Count < 12) shapes.Add(d); }
         o.Ui(delegate { o.Draw(shapes, Num(m, "seconds", 10)); }); break;
+      case "listen": Speech.Listen(m.ContainsKey("on") && Convert.ToBoolean(m["on"]), m.ContainsKey("wake") && Convert.ToBoolean(m["wake"])); break;
+      case "say": object id; m.TryGetValue("id", out id); Speech.Say(id, Str(m, "text")); return null; // answered when the reading ends
       case "buddy": o.Ui(delegate { o.Buddy(m.ContainsKey("on") && Convert.ToBoolean(m["on"]), Str(m, "text")); }); break;
       default: throw new Fail("Unknown request.");
     }
@@ -55,7 +57,7 @@ static class Program {
     try { m = Json.Deserialize<Dictionary<string, object>>(line); } catch { return; }
     if (m == null) return;
     object id; m.TryGetValue("id", out id);
-    try { Send(new Dictionary<string, object> { { "id", id }, { "ok", true }, { "result", Run(m) } }); }
+    try { object r = Run(m); if (r != null) Send(new Dictionary<string, object> { { "id", id }, { "ok", true }, { "result", r } }); }
     catch (Exception e) { Send(new Dictionary<string, object> { { "id", id }, { "ok", false }, { "error", e is Fail ? e.Message : e.GetType().Name + ": " + e.Message } }); }
   }
 

@@ -17,11 +17,12 @@ import { ToolServers } from '../tools/servers.ts';
 import { SCREEN_TOOLS } from '../tools/screen.ts';
 import { Helper, type Access } from '../screen/helper.ts';
 import { Jobs } from './jobs.ts';
+import { Talk } from './talk.ts';
 import { notify } from './notify.ts';
 import { forgetChat, loadChat, saveChat, type Line, type SavedChat } from './chat.ts';
 import type { LoginEvent } from '../brains/accounts.ts';
 
-export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string } | ({ type: 'login' } & Omit<LoginEvent, 'url'>) | { type: 'talk' };
+export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string } | ({ type: 'login' } & Omit<LoginEvent, 'url'>) | { type: 'talk' } | { type: 'listen'; on: boolean } | { type: 'heard'; text: string; final: boolean };
 
 export class App {
   readonly dir: string; readonly home = os.homedir();
@@ -140,13 +141,17 @@ export class App {
     if (bad.length) this.emit({ type: 'status', text: `Tool server ${bad.map((s) => `${s.name}: ${s.error}`).join('; ')}` });
   }
   /** Starts the screen helper: the talk key (Ctrl+Option+Space) and the buddy by the pointer that shows what Kestrel is doing. */
-  screenAccess: Access | null = null;
+  screenAccess: Access | null = null; talk: Talk | null = null;
   async startScreen(): Promise<void> {
     if (!this.screen.installed) return;
-    this.screen.on('talk', () => this.emit({ type: 'talk' }));
+    const talk = (this.talk = new Talk(this));
+    // The talk key: Kestrel listens itself, or (with Gemini Live chosen) the window starts voice mode.
+    this.screen.on('talk', () => (this.settings.talk === 'live' ? this.emit({ type: 'talk' }) : void talk.toggle()));
     this.screenAccess = await this.screen.start().catch((e: Error) => { console.error('[kestrel] screen helper:', e.message); return null; });
+    talk.rearm();
     this.on((e) => {
       const text = e.type === 'turn' ? (e.running ? 'Thinking…' : '') : e.type === 'tool' ? `${e.name.replace(/^.*__|_/g, ' ').trim()}…` : e.type === 'approval' ? 'Waiting for your yes' : null;
+      if (e.type === 'turn' && !e.running) talk.rearm();
       if (text !== null && this.settings.buddy && this.screenAccess) void this.screen.call('buddy', { on: e.type !== 'turn' || e.running, text }, 5000).catch(() => {});
     });
   }

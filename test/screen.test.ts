@@ -12,6 +12,8 @@ import { Helper } from '../src/screen/helper.ts';
 import { SCREEN_TOOLS } from '../src/tools/screen.ts';
 import { App } from '../src/core/app.ts';
 import { startServer } from '../src/server/http.ts';
+import { speakable } from '../src/core/talk.ts';
+import type { Brain } from '../src/brains/brain.ts';
 
 function setup(t: { after: (f: () => void) => void }, front = 'Mail') {
   const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-screen-'))), logFile = nodePath.join(home, 'steps.jsonl');
@@ -95,7 +97,7 @@ test('a scheduled run never looks at the screen, and the helper tells Kestrel wh
 
 test('the talk key opens the window and starts voice, the buddy follows the turn, and Settings asks for permission', async (t) => {
   const { screen, steps } = setup(t), dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-talk-'));
-  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes') }));
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes'), talk: 'live' })); // Gemini Live: the window's voice mode
   let shown = 0;
   const app = new App(dir, screen), srv = await startServer(app, 0, { show: () => shown++ });
   t.after(async () => { app.close(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -118,4 +120,22 @@ test('the talk key opens the window and starts voice, the buddy follows the turn
 
   assert.equal((await app.screenStatus('screen'))?.screen, true);
   assert.deepEqual(steps().filter((m) => m.cmd === 'request').map((m) => m.what), ['screen']);
+});
+
+test('the talk key listens on the computer, sends what was said to the chosen brain, and reads the reply aloud', async (t) => {
+  const { screen, steps } = setup(t), dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-voice-'));
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes'), buddy: false }));
+  const app = new App(dir, screen), told: string[] = [], seen: string[] = [];
+  t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const brain = { id: 'api', label: 'Fake', reset() {}, save: () => null, restore() {}, turn: async (text: string, s: Session) => { told.push(text); s.send({ type: 'text', text: 'It is **sunny**.\n```js\nx()\n```' }); } };
+  app.brain = () => brain as unknown as Brain;
+  app.on((e) => { if (e.type === 'heard' || e.type === 'listen') seen.push(e.type === 'heard' ? `${e.final ? 'final' : 'partial'}:${e.text}` : `listen:${e.on}`); });
+  await app.startScreen();
+  const says = () => steps().filter((m) => m.cmd === 'say' && m.text).map((m) => m.text);
+  for (let i = 0; i < 100 && !says().length; i++) await new Promise((r) => setTimeout(r, 20)); // the fake presses the talk key at start
+  assert.deepEqual(told, ['what is the weather']);
+  assert.deepEqual(says(), ['It is sunny.']);
+  assert.deepEqual(seen, ['listen:true', 'partial:what is', 'final:what is the weather', 'listen:false']);
+  assert.equal(steps().some((m) => m.cmd === 'listen' && m.wake), false, 'the wake word stays off unless turned on');
+  assert.equal(speakable('See [the doc](https://x.y) and $x^2$.\n| a | b |\n|---|---|'), 'See the doc and .');
 });

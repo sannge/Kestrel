@@ -30,6 +30,9 @@ func request(_ what: String) {
   case "point":
     Overlay.shared.point(CGPoint(x: num(m["x"]) ?? 0, y: num(m["y"]) ?? 0), label: m["label"] as? String ?? "", seconds: num(m["seconds"]) ?? 5); return [:]
   case "draw": Overlay.shared.draw(m["shapes"] as? [[String: Any]] ?? [], seconds: num(m["seconds"]) ?? 10); return [:]
+  case "listen":
+    if m["on"] as? Bool ?? false { try await Listener.shared.start(wake: m["wake"] as? Bool ?? false) } else { Listener.shared.stop() }; return [:]
+  case "say": await Speaker.shared.say(m["text"] as? String ?? ""); return [:]
   case "buddy": Overlay.shared.buddy(on: m["on"] as? Bool ?? false, text: m["text"] as? String ?? ""); return [:]
   default: throw Fail("Unknown request.")
   }

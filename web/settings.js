@@ -70,6 +70,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     const e = s.settings.embed ?? { kind: 'builtin' };
     form.embedKind.value = e.kind; form.embedUrl.value = e.url ?? 'http://127.0.0.1:11434/v1'; form.embedModel.value = e.model ?? 'nomic-embed-text'; form.embedDim.value = e.dim ?? 768;
     $('#embed-note').textContent = e.kind === 'builtin' && !s.builtinEmbed ? 'The built-in model is not installed yet, so basic search is used.' : `In use: ${s.embedder}`;
+    form.talk.value = s.settings.talk ?? 'local'; form.wake.checked = !!s.settings.wake; $('#voice-set').hidden = !s.localTalk;
     embedShown(); servers(s); $('#settings-err').textContent = ''; dlg.showModal();
     const all = await api('/api/accounts', {}).catch(() => null);
     if (all) { for (const [id, r] of rows) pill(r, all[id]); $('#k-gemini').textContent = all.gemini.connected ? 'saved' : ''; }
@@ -81,7 +82,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     try {
       if (form.brain.value !== getState().brain) await api('/api/brain', { id: form.brain.value });
       if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
-      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed(), buddy: form.buddy.checked, ...(form.openAtLogin.closest('label').hidden ? {} : { openAtLogin: form.openAtLogin.checked }) });
+      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed(), buddy: form.buddy.checked, talk: form.talk.value, wake: form.wake.checked, ...(form.openAtLogin.closest('label').hidden ? {} : { openAtLogin: form.openAtLogin.checked }) });
       if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
       if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
       dlg.close(); toast('Saved.'); refresh();

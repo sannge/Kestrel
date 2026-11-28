@@ -18,6 +18,7 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     return ok({});
   }
   if (m.cmd === 'point' || m.cmd === 'draw' || m.cmd === 'buddy') { log(m); return ok({}); }
+  if (m.cmd === 'say' || m.cmd === 'listen') { log(m); ok({}); if (m.cmd === 'listen' && m.on && !m.wake) setTimeout(() => { out({ event: 'heard', text: 'what is', final: false }); out({ event: 'heard', text: 'what is the weather', final: true }); }, 20); return; }
   if (m.cmd === 'request') { log(m); return ok({ screen: true, control: true, platform: 'fake' }); }
   fail(`unknown ${m.cmd}`);
 });

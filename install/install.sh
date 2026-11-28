@@ -54,6 +54,8 @@ cat > "$BUNDLE/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Kestrel listens when you press the talk key or say "Hey Kestrel".</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Kestrel turns what you say into text, on this Mac where it can.</string>
 </dict></plist>
 PLIST
 # The .dmg build carries its own Node. Otherwise Finder starts apps with a bare PATH, so the launcher remembers
