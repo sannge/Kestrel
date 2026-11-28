@@ -39,6 +39,5 @@ class Box : Form {
     answer.Text = text.Length > 4000 ? text.Substring(0, 4000) : text; answer.Visible = text.Length > 0;
     Height = Math.Min(460, text.Length > 0 ? answer.Bottom + 14 : 56);
   }
-  internal static void Answer(string text) { var b = Get(); b.Show(text); if (!b.Visible && text.Length > 0) { b.before = IntPtr.Zero; b.Show(); } }
-  protected override bool ShowWithoutActivation { get { return true; } } // an answer never takes the keyboard; the key does
+  internal static void Answer(string text) { var b = Get(); if (b.Visible) b.Show(text); } // a closed box stays closed
 }

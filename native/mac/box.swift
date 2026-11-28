@@ -31,8 +31,7 @@ final class BoxPanel: NSPanel { override var canBecomeKey: Bool { true } }
   func show(_ text: String) {
     answer.stringValue = String(text.prefix(4000)); answer.isHidden = text.isEmpty
     let top = panel.frame.maxY; var size = bg.fittingSize; size.width = 560; size.height = min(size.height, 460)
-    panel.setContentSize(size); panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
-    if !text.isEmpty && !panel.isVisible { panel.orderFrontRegardless() }
+    panel.setContentSize(size); panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top)) // a closed box stays closed
   }
   func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
     if sel == #selector(NSResponder.cancelOperation(_:)) { panel.orderOut(nil); Overlay.shared.draw([], seconds: 0); return true } // and the ring, if any
