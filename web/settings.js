@@ -52,7 +52,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     try {
       if (form.brain.value !== getState().brain) await api('/api/brain', { id: form.brain.value });
       if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
-      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || undefined, embed: embed() });
+      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed() });
       if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
       if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
       dlg.close(); toast('Saved.'); refresh();

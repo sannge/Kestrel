@@ -17,12 +17,12 @@ export function openWindow(url: string, profileDir: string): ChildProcess | unde
   const browser = candidates().find((p) => fs.existsSync(p));
   if (!browser) return void openExternal(url);
   const child = spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], { detached: true, stdio: 'ignore' });
-  child.unref();
+  child.on('error', () => void openExternal(url)); child.unref();
   return child;
 }
 
 /** Opens a link in the user's default browser (for provider sign-in pages, which need their usual browser). */
 export function openExternal(url: string): void {
   const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-  spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).unref();
+  spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).on('error', (e) => console.error('[kestrel] could not open a browser:', e.message)).unref();
 }

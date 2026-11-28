@@ -39,7 +39,11 @@ export class App {
     this.reset();
   }
   /** Indexes the notes; if the chosen model can't load (say, offline on first run), falls back to basic search and says so. */
-  async syncMemory(): Promise<void> {
+  syncMemory(): Promise<void> { // one sync at a time: startup, searches and saves share it
+    return (this.#sync ??= this.#syncOnce().finally(() => (this.#sync = null)));
+  }
+  #sync: Promise<void> | null = null;
+  async #syncOnce(): Promise<void> {
     try { await this.memory.sync(); } catch (e) {
       if (this.memory.embedder instanceof HashEmbedder) throw e;
       this.reloadMemory(true); await this.memory.sync();
@@ -68,6 +72,8 @@ export class App {
     this.#brains.set(id, b);
     return b;
   }
+  /** Model or key changed: the next message starts its brain fresh with them. */
+  forgetBrains() { if (!this.#turn) { for (const b of this.#brains.values()) b.reset(); this.#brains.clear(); } }
   setBrain(id: Settings['brain']) { this.settings.brain = id; saveSettings(this.settings, this.dir); }
 
   /** Runs one message. A second message while one is running is refused rather than queued. */

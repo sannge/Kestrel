@@ -54,4 +54,5 @@ if (cmd === 'audit') {
   if (cmd === '--no-open') console.log(`Open this link to start: ${srv.openUrl}`);
   else show();
   process.on('SIGINT', quit); process.on('SIGTERM', quit);
+  process.on('unhandledRejection', (e) => console.error('[kestrel] unhandled:', e)); // logged to kestrel.log, never a silent exit
 }

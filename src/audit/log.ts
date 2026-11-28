@@ -24,8 +24,10 @@ export class Audit {
   constructor(file: string) {
     this.file = file;
     fs.mkdirSync(nodePath.dirname(file), { recursive: true });
-    const last = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trimEnd().split('\n').at(-1) : '';
-    this.#prev = last ? (JSON.parse(last) as { hash: string }).hash : GENESIS;
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', last = text.trimEnd().split('\n').at(-1);
+    if (text && !text.endsWith('\n')) fs.appendFileSync(file, '\n'); // a half-written line stays on its own
+    // A damaged last line (say, a hard kill mid-write) must not stop Kestrel starting; verify() still points at it.
+    try { this.#prev = last ? (JSON.parse(last) as { hash: string }).hash : GENESIS; } catch { this.#prev = hash(GENESIS, `damaged: ${last}`); }
   }
   write(e: Omit<Entry, 'at'>): void {
     const body = canonical({ ...redact(e) as object, at: new Date().toISOString() });

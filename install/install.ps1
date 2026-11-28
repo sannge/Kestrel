@@ -10,7 +10,7 @@ param([switch]$Uninstall, [string]$Package)
   $Dir = if ($Package) { Join-Path $Package 'Kestrel' } else { Join-Path $env:LOCALAPPDATA 'Programs\Kestrel' }
   $Data = Join-Path $env:APPDATA 'Kestrel'
   $Links = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Kestrel.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kestrel.lnk'))
-  $Reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel'
+  $Reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel'; $Exe = "${Reg}_is1" # Kestrel-Setup.exe's entry
 
   function Stop-Kestrel { # only the Kestrel that wrote instance.json, never an unrelated process that reused its pid
     $f = Join-Path $Data 'instance.json'
@@ -64,6 +64,7 @@ param([switch]$Uninstall, [string]$Package)
     $s.WorkingDirectory = $env:USERPROFILE; $s.IconLocation = "$Dir\assets\kestrel.ico"; $s.WindowStyle = 7; $s.Description = 'Kestrel'; $s.Save()
   }
   $version = (Get-Content "$Dir\package.json" -Raw | ConvertFrom-Json).version
+  if (Test-Path $Exe) { Remove-Item $Exe -Force } # these files replaced the .exe's, so Settings > Apps lists Kestrel once
   New-Item $Reg -Force | Out-Null
   @{ DisplayName = 'Kestrel'; DisplayVersion = $version; Publisher = 'Kestrel'; DisplayIcon = "$Dir\assets\kestrel.ico"; InstallLocation = $Dir; NoModify = 1; NoRepair = 1
      UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Dir\install\install.ps1`" -Uninstall" }.GetEnumerator() |

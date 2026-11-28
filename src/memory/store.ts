@@ -29,9 +29,11 @@ export class Memory {
     for (const file of walk(this.notes)) {
       const rel = nodePath.relative(this.notes, file).split(nodePath.sep).join('/');
       seen.add(rel);
-      const stat = fs.statSync(file), row = this.db.prepare('select sha, mtime from files where path = ?').get(rel) as { sha: string; mtime: number } | undefined;
+      let stat: fs.Stats; try { stat = fs.statSync(file); } catch { continue; } // vanished since the walk
+      const row = this.db.prepare('select sha, mtime from files where path = ?').get(rel) as { sha: string; mtime: number } | undefined;
       if (row && row.mtime === Math.floor(stat.mtimeMs)) continue;
-      const text = fs.readFileSync(file, 'utf8'), sha = createHash('sha256').update(text).digest('hex');
+      let text: string; try { text = fs.readFileSync(file, 'utf8'); } catch { continue; } // unreadable: skip, keep indexing the rest
+      const sha = createHash('sha256').update(text).digest('hex');
       if (row?.sha === sha) { this.db.prepare('update files set mtime = ? where path = ?').run(Math.floor(stat.mtimeMs), rel); continue; }
       await this.#index(rel, text, sha, Math.floor(stat.mtimeMs));
       indexed++;

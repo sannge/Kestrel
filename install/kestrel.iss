@@ -21,12 +21,17 @@ SetupIconFile={#Src}\assets\kestrel.ico
 UninstallDisplayIcon={app}\assets\kestrel.ico
 Compression=lzma2
 SolidCompression=yes
-CloseApplications=yes
+; force: the background copy has no window to close, and Restart Manager only stops what holds files in {app}.
+CloseApplications=force
 WizardStyle=modern
 
 [InstallDelete]
 ; An update replaces the whole app, so files a newer version dropped don't linger. Your data lives elsewhere.
 Type: filesandordirs; Name: "{app}"
+
+[Registry]
+; The one-line installer lists itself under its own key: drop it so Settings > Apps shows Kestrel once.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel"; Flags: deletekey
 
 [Files]
 Source: "{#Src}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -38,3 +43,7 @@ Name: "{userdesktop}\Kestrel"; Filename: "{app}\node.exe"; Parameters: "{#Run}";
 
 [Run]
 Filename: "{app}\node.exe"; Parameters: "{#Run}"; WorkingDir: "{%USERPROFILE}"; Description: "Open Kestrel"; Flags: nowait postinstall skipifsilent runminimized
+
+[UninstallRun]
+; Stop only the Kestrel running from this folder, so its files can be removed.
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq '{app}\node.exe' | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopKestrel"

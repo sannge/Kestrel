@@ -17,11 +17,23 @@ const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodeP
 
 export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
   const file = nodePath.join(dir, 'settings.json');
-  try { return { ...DEFAULTS(home), ...(JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>) }; } catch { return DEFAULTS(home); }
+  const d = DEFAULTS(home);
+  let s: Partial<Settings> = {};
+  try { s = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>; } catch { /* missing or damaged: defaults */ }
+  const merged = { ...d, ...s };
+  return { ...merged, brain: ['claude', 'chatgpt', 'api'].includes(merged.brain) ? merged.brain : d.brain, notesDir: typeof merged.notesDir === 'string' && nodePath.isAbsolute(merged.notesDir) ? merged.notesDir : d.notesDir };
 }
 export function saveSettings(s: Settings, dir = dataDir()): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify(s, null, 2), { mode: 0o600 });
+  const file = nodePath.join(dir, 'settings.json'), tmp = `${file}.${process.pid}.tmp`; // write then rename, so a crash never leaves half a file
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2), { mode: 0o600 }); fs.renameSync(tmp, file);
+}
+
+/** A notes folder from the page: a full path (~ allowed), never empty. */
+export function cleanNotesDir(v: unknown, home: string): string {
+  const s = typeof v === 'string' ? v.trim().replace(/^~(?=$|[\\/])/, home) : '';
+  if (!s || !nodePath.isAbsolute(s)) throw new Error('The notes folder needs a full path, like ~/Documents/Kestrel Notes.');
+  return nodePath.normalize(s);
 }
 
 /** Settings from the page are checked, not trusted: a known kind, an http(s) address, a sane model name and size. */

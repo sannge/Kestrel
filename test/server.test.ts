@@ -26,7 +26,9 @@ test('launch token, host check, same-origin writes and security headers', async 
 
   assert.equal((await req(`${srv.url}/`)).status, 403, 'no cookie, no page');
   assert.equal((await req(`${srv.url}/open?t=wrong`)).status, 403);
-  const open = await req(srv.openUrl);
+  const link = srv.openUrl, open = await req(link);
+  assert.equal((await req(link)).status, 403, 'an open link works once');
+  assert.ok(!String(open.headers['set-cookie']).includes(new URL(link).searchParams.get('t')!), 'the cookie is not the link');
   assert.equal(open.status, 302);
   const cookie = String(open.headers['set-cookie']).split(';')[0]!;
   assert.match(String(open.headers['set-cookie']), /HttpOnly; SameSite=Strict/);
@@ -43,6 +45,8 @@ test('launch token, host check, same-origin writes and security headers', async 
   assert.equal((await req(`${srv.url}/api/brain`, { method: 'POST', headers: { cookie, origin: 'https://evil.example' }, body: { id: 'api' } })).status, 405, 'a page elsewhere cannot post');
   assert.equal((await req(`${srv.url}/api/brain`, { method: 'POST', headers: { cookie, origin: srv.url }, body: { id: 'api' } })).status, 200);
   assert.equal((await req(`${srv.url}/api/brain`, { method: 'POST', headers: { cookie, origin: srv.url }, body: { id: 'gpt-hack' } })).status, 400);
+  assert.equal((await req(`${srv.url}/api/settings`, { method: 'POST', headers: { cookie, origin: srv.url }, body: { notesDir: '' } })).status, 500, 'an empty notes folder is refused');
+  assert.equal(app.settings.notesDir, nodePath.join(dir, 'notes'), 'and nothing changed');
   assert.equal((await req(`${srv.url}/mcp`, { method: 'POST', headers: { authorization: 'Bearer nope' }, body: {} })).status, 409, 'no turn, no tools');
   const tool = JSON.parse((await req(`${srv.url}/api/live/tool`, { method: 'POST', headers: { cookie, origin: srv.url }, body: { name: 'read_file', args: { path: '~/.ssh/id_rsa' } } })).text);
   assert.match(tool.text, /^Blocked/, 'voice tool calls go through the same door');
