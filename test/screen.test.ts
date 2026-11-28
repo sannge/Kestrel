@@ -28,13 +28,16 @@ function setup(t: { after: (f: () => void) => void }, front = 'Mail') {
 }
 
 test('looking asks, hands over the picture, numbers the controls in picture pixels and marks the chat', async (t) => {
-  const { s, asked } = setup(t);
+  const { s, asked, screen } = setup(t);
   const r = await s.call('look_at_screen', {});
   assert.match(asked[0]!, /picture of your screen \(Mail is in front\)/);
   assert.deepEqual(r.pictures, [{ mime: 'image/jpeg', data: Buffer.from('jpeg').toString('base64') }]);
   assert.match(r.text, /^<untrusted source="your screen">/);
   assert.match(r.text, /\[1\] button "Send" at 125,60\n\[2\] text box "Password" at 150,108 \(password box: yours to fill\)/);
   assert.ok(s.taint.state.untrusted.includes('what was on your screen') && s.taint.state.private.includes('your screen'));
+  assert.doesNotMatch(r.text, /circled/);
+  screen.emit('highlight', { x: 300, y: 100, w: 200, h: 80 }); // the user circled a part (screen points)
+  assert.match((await s.call('look_at_screen', {})).text, /<\/untrusted>\nThe user circled the part at 100,50, 100×40 in this picture/);
 });
 
 test('a click asks with what it touches, lands on the screen spot, and comes back with a new look', async (t) => {

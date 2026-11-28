@@ -18,7 +18,7 @@ export function startBox(app: App) {
       if (Date.now() - last > 120) { last = Date.now(); show(reply.trim()); }
     });
     const before = app.history.length;
-    await app.send(text).catch(() => {}).finally(off);
+    await app.send(app.screen.circled ? `${text}\n\n(I circled part of my screen for this.)` : text).catch(() => {}).finally(off);
     const said = app.history.slice(before).filter((l) => l.who === 'bot').map((l) => l.text).join('\n\n').trim();
     show(said || reply.trim() || failed || 'Done.');
   });

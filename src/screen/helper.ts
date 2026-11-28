@@ -22,9 +22,16 @@ export interface Access { screen: boolean; control: boolean; platform: string; t
 export class Helper extends EventEmitter {
   readonly file: string; readonly args: string[];
   last: Look | null = null;
+  /** The part of the screen the user circled (Control-Command and drag, on a Mac), in screen points. */
+  ring: { x: number; y: number; w: number; h: number; at: number } | null = null;
   #proc: ChildProcess | null = null; #ids = 0; #keep = false; #closing = false;
   readonly #wait = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
-  constructor(file = helperFile(), args: string[] = []) { super(); this.file = file; this.args = args; }
+  constructor(file = helperFile(), args: string[] = []) {
+    super(); this.file = file; this.args = args;
+    this.on('highlight', (m: Record<string, unknown>) => { const x = Number(m.x), y = Number(m.y), w = Number(m.w), h = Number(m.h); if ([x, y, w, h].every(Number.isFinite)) this.ring = { x, y, w, h, at: Date.now() }; });
+  }
+  /** The circled part, if it was circled in the last two minutes. */
+  get circled() { return this.ring && Date.now() - this.ring.at < 120_000 ? this.ring : null; }
   get installed(): boolean { return fs.existsSync(this.file); }
 
   /** Starts it for good (the talk key and the pointer buddy need it running), restarting it if it stops. */

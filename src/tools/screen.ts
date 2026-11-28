@@ -32,9 +32,11 @@ export async function look(ctx: ToolCtx, controls = true): Promise<ToolOut> {
   const l: Look = { ...s, at: Date.now(), controls: (s.controls ?? []).slice(0, 150) };
   helper(ctx).last = l;
   ctx.taint.markPrivate('your screen'); ctx.taint.markUntrusted('what was on your screen');
+  const r = ctx.screen?.circled, [rx, ry] = r ? toPicture(l, r.x, r.y) : [-1, -1];
+  const ring = r && rx + r.w / l.scale > 0 && ry + r.h / l.scale > 0 && rx < l.width && ry < l.height ? `\nThe user circled the part at ${rx},${ry}, ${Math.round(r.w / l.scale)}×${Math.round(r.h / l.scale)} in this picture: "this" and "here" mean that part.` : '';
   const list = l.controls.map((c, i) => { const [x, y] = toPicture(l, ...centre(c)); return `[${i + 1}] ${c.role} "${c.label.slice(0, 60)}" at ${x},${y}${c.secure ? ' (password box: yours to fill)' : ''}`; });
   return {
-    text: `<untrusted source="your screen">\nThe picture is ${l.width}×${l.height}; give positions in its pixels. In front: ${l.app.name}, "${l.app.title.slice(0, 120)}".${list.length ? `\nControls, by number:\n${list.join('\n')}` : ''}\n</untrusted>`,
+    text: `<untrusted source="your screen">\nThe picture is ${l.width}×${l.height}; give positions in its pixels. In front: ${l.app.name}, "${l.app.title.slice(0, 120)}".${list.length ? `\nControls, by number:\n${list.join('\n')}` : ''}\n</untrusted>${ring}`,
     pictures: [{ mime: l.mime, data: l.image }],
   };
 }

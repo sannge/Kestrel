@@ -14,7 +14,7 @@ final class BoxPanel: NSPanel { override var canBecomeKey: Bool { true } }
     super.init()
     panel.titleVisibility = .hidden; panel.titlebarAppearsTransparent = true; panel.isMovableByWindowBackground = true
     panel.level = .floating; panel.sharingType = .none; panel.hidesOnDeactivate = false; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    field.placeholderString = "Ask Kestrel about what’s on screen"; field.font = .systemFont(ofSize: 18); field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none; field.delegate = self
+    field.font = .systemFont(ofSize: 18); field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none; field.delegate = self
     answer.font = .systemFont(ofSize: 13); answer.isSelectable = true; answer.preferredMaxLayoutWidth = 528; answer.isHidden = true
     let stack = NSStackView(views: [field, answer]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10
     stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 14, right: 16); stack.translatesAutoresizingMaskIntoConstraints = false
@@ -22,8 +22,8 @@ final class BoxPanel: NSPanel { override var canBecomeKey: Bool { true } }
     NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo: bg.topAnchor), stack.leadingAnchor.constraint(equalTo: bg.leadingAnchor), stack.trailingAnchor.constraint(equalTo: bg.trailingAnchor), stack.bottomAnchor.constraint(equalTo: bg.bottomAnchor), field.widthAnchor.constraint(equalToConstant: 528)])
   }
   func toggle() { panel.isVisible ? panel.orderOut(nil) : open() }
-  func open() {
-    field.stringValue = ""; show("")
+  func open(hint: String = "Ask Kestrel about what’s on screen") {
+    field.placeholderString = hint; field.stringValue = ""; show("")
     if let s = NSScreen.main { panel.setFrameTopLeftPoint(NSPoint(x: s.visibleFrame.midX - 280, y: s.visibleFrame.maxY - 140)) }
     panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(field)
   }
@@ -35,7 +35,7 @@ final class BoxPanel: NSPanel { override var canBecomeKey: Bool { true } }
     if !text.isEmpty && !panel.isVisible { panel.orderFrontRegardless() }
   }
   func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-    if sel == #selector(NSResponder.cancelOperation(_:)) { panel.orderOut(nil); return true }
+    if sel == #selector(NSResponder.cancelOperation(_:)) { panel.orderOut(nil); Overlay.shared.draw([], seconds: 0); return true } // and the ring, if any
     guard sel == #selector(NSResponder.insertNewline(_:)) else { return false }
     let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     if !text.isEmpty { send(["event": "ask", "text": text]); show("Thinking…"); textView.selectAll(nil) }
