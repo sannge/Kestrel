@@ -81,11 +81,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .typing::after { content: "▍"; animation: blink 1s steps(2) infinite; color: var(--accent); margin-left: 1px; }
 
 /* An approval: the one place that asks, so it is tinted, not shadowed. */
-.ask { border: 1px solid color-mix(in oklab, var(--warn) 40%, var(--line)); background: color-mix(in oklab, var(--warn) 8%, var(--bg)); border-radius: var(--r); padding: var(--s3) var(--s4); animation: rise .3s var(--ease); }
-.ask h2 { margin: 0 0 var(--s1); font-size: 19px; font-weight: 650; line-height: 1.3; }
-.ask pre { margin: var(--s3) 0; background: var(--raise); padding: var(--s3); border-radius: var(--r); font: 13px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto; }
-.ask .row { display: flex; gap: var(--s2); }
-.ask.done { opacity: .65; } .ask.done .row { display: none; }
+.log .ask { border: 1px solid color-mix(in oklab, var(--warn) 40%, var(--line)); background: color-mix(in oklab, var(--warn) 8%, var(--bg)); border-radius: var(--r); padding: var(--s3) var(--s4); animation: rise .3s var(--ease); }
+.log .ask h2 { margin: 0 0 var(--s1); font-size: 19px; font-weight: 650; line-height: 1.3; }
+.log .ask pre { margin: var(--s3) 0; background: var(--raise); padding: var(--s3); border-radius: var(--r); font: 13px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto; }
+.log .ask .row { display: flex; gap: var(--s2); }
+.log .ask.done { opacity: .65; } .log .ask.done .row { display: none; }
 
 /* Steps: a timeline, newest first, the safety level as a coloured word. */
 .activity, .hits { scrollbar-width: thin; }

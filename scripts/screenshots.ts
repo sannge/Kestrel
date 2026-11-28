@@ -51,7 +51,10 @@ await sleep(1500);
 await js(`document.querySelector('#mem-q').value = 'when does the vehicle need maintenance'; document.querySelector('#mem-form').requestSubmit();`);
 await sleep(1500); await shot('main');
 // The rendered window, styles inlined, for the design audit (npx impeccable detect) that runs after this in CI.
-if (process.env.AUDIT_HTML) fs.writeFileSync(process.env.AUDIT_HTML, (await js(`document.querySelector('link[rel=stylesheet]').outerHTML = '<style>' + [...document.styleSheets[0].cssRules].map((r) => r.cssText).join('\\n') + '</style>'; '<!doctype html>' + document.documentElement.outerHTML`)).result.value);
+if (process.env.AUDIT_HTML) {
+  const html = (await js('document.documentElement.outerHTML')).result.value as string, css = fs.readFileSync(new URL('../web/app.css', import.meta.url), 'utf8');
+  fs.writeFileSync(process.env.AUDIT_HTML, `<!doctype html>${html.replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${css}</style>`)}`);
+}
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await sleep(500); await shot('main-dark');
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 await js(`document.querySelector('#open-settings').click()`); await sleep(6000); await shot('settings');
