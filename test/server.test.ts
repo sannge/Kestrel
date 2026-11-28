@@ -57,7 +57,7 @@ test('launch token, host check, same-origin writes and security headers', async 
 });
 
 test('every web file parses', async () => {
-  for (const f of ['app.js', 'md.js', 'voice.js', 'mic.js', 'settings.js']) {
+  for (const f of ['app.js', 'md.js', 'viz.js', 'voice.js', 'mic.js', 'settings.js']) {
     const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: fs.readFileSync(nodePath.join('web', f)) });
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
   }

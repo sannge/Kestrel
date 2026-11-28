@@ -16,7 +16,7 @@ import { accountRoutes } from './accounts.ts';
 import { editFile } from './window.ts';
 
 const WEB = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
-const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
+const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'viz.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
 const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' };
 const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ${new URL(LIVE_WS).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cache-control': 'no-store', 'cross-origin-opener-policy': 'same-origin' };

@@ -157,3 +157,28 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 @keyframes blink { 50% { opacity: 0; } }
 @keyframes pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Visual cards (viz.js). Series colours: the dataviz reference palette, its own steps for dark. */
+.msg.bot { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .msg.bot { --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; } }
+:root[data-theme="dark"] .msg.bot { --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; }
+.viz .s1 { --c: var(--c1); } .viz .s2 { --c: var(--c2); } .viz .s3 { --c: var(--c3); } .viz .s4 { --c: var(--c4); } .viz .s5 { --c: var(--c5); }
+.viz { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); }
+.viz figcaption { font-weight: 650; margin-bottom: var(--s2); }
+.viz svg { width: 100%; height: auto; display: block; overflow: visible; }
+.viz .grid { stroke: var(--line); } .viz .axis { stroke: var(--muted); }
+.viz .tick { fill: var(--muted); font: 11px var(--font); }
+.viz .bar, .viz .dot { fill: var(--c); stroke: var(--raise); stroke-width: 2; }
+.viz .line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; }
+.viz .bar:hover, .viz .dot:hover { opacity: .8; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--s3); font-size: 12px; color: var(--muted); margin-bottom: var(--s2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.viz details { margin-top: var(--s2); font-size: 12px; color: var(--muted); }
+.tablewrap { overflow-x: auto; margin: var(--s2) 0; }
+.msg.bot table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.msg.bot th, .msg.bot td { border-bottom: 1px solid var(--line); padding: 4px 10px; text-align: left; }
+.timeline { list-style: none; padding: 0 0 0 var(--s4); margin: var(--s3) 0; border-left: 2px solid var(--line); }
+.timeline li { position: relative; padding-bottom: var(--s3); }
+.timeline li::before { content: ''; position: absolute; left: calc(-1 * var(--s4) - 6px); top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.timeline time { display: block; font-size: 12px; font-weight: 650; color: var(--muted); }
+.msg.bot math[display="block"] { margin: var(--s3) 0; font-size: 1.15em; }
