@@ -95,6 +95,7 @@ function onEvent(e) {
   else if (e.type === 'status') { endBot(); say('status', e.text); }
   else if (e.type === 'error') { endBot(); sayError(e.message); }
   else if (e.type === 'login') onLogin(e);
+  else if (e.type === 'talk') { if (!voice.on) vbtn.click(); }
   else if (e.type === 'turn') { busy(e.running); if (e.brain) $('#brain-label').textContent = e.brain; }
 }
 

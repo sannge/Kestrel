@@ -47,6 +47,22 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     try { await api('/api/key', { name: `mcp_${name}`, value: form.mcpKey.value }); form.mcpKey.value = ''; serversMsg(`Saved. Write "keychain:${name}" in mcp.json.`, 'good'); } catch (e) { serversMsg(e.message, 'bad'); }
   };
 
+  // Screen: on a Mac, Screen Recording (to look) and Accessibility (to click and type) are turned on in System Settings.
+  const PERMS = [{ what: 'screen', name: 'Screen Recording', why: 'to look at your screen' }, { what: 'control', name: 'Accessibility', why: 'to click and type for you' }];
+  const screen = (r) => {
+    const box = $('#screen-perms'), a = r?.access;
+    form.buddy.checked = r?.buddy ?? true; form.buddy.closest('label').hidden = !a;
+    if (!a) return box.replaceChildren(el('div', 'small muted', 'Screen control isn’t installed on this computer. Reinstall Kestrel to add it.'));
+    $('#talk-alt').textContent = a.platform === 'mac' ? 'Option' : 'Alt';
+    if (a.platform !== 'mac') return box.replaceChildren(el('div', 'small good', 'Ready. Windows needs no extra permission.'));
+    box.replaceChildren(...PERMS.map((p) => {
+      const row = el('div', 'row'), on = a[p.what];
+      row.append(el('b', '', p.name), el('span', 'small muted', p.why), el('span', `pill ${on ? 'ok' : 'warn'}`, on ? 'On' : 'Off'));
+      if (!on) row.append(button('Allow', async () => { screen({ ...r, access: (await api('/api/screen/allow', { what: p.what }).catch((e) => (toast(e.message), r))).access }); toast(`Turn on Kestrel in System Settings > Privacy & Security > ${p.name}, then come back.`); }, 'primary'));
+      return row;
+    }));
+  };
+
   $('#open-settings').onclick = async () => {
     const s = getState();
     form.brain.value = s.brain; form.notesDir.value = s.settings.notesDir; form.model.value = s.settings.model ?? ''; form.anthropic.value = form.gemini.value = form.embedKey.value = '';
@@ -56,6 +72,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     embedShown(); servers(s); $('#settings-err').textContent = ''; dlg.showModal();
     const all = await api('/api/accounts', {}).catch(() => null);
     if (all) { for (const [id, r] of rows) pill(r, all[id]); $('#k-gemini').textContent = all.gemini.connected ? 'saved' : ''; }
+    screen(await fetch('/api/screen').then((x) => x.json()).catch(() => null));
   };
   // Save runs the saves first and closes only when they worked, so a failure keeps what was typed on screen.
   $('#settings-save').onclick = async () => {
@@ -63,7 +80,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     try {
       if (form.brain.value !== getState().brain) await api('/api/brain', { id: form.brain.value });
       if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
-      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed() });
+      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed(), buddy: form.buddy.checked });
       if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
       if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
       dlg.close(); toast('Saved.'); refresh();

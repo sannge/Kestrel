@@ -182,3 +182,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .timeline li::before { content: ''; position: absolute; left: calc(-1 * var(--s4) - 6px); top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .timeline time { display: block; font-size: 12px; font-weight: 650; color: var(--muted); }
 .msg.bot math[display="block"] { margin: var(--s3) 0; font-size: 1.15em; }
+
+/* Settings > Screen */
+.sheet label.check { align-items: center; font-size: 14px; font-weight: 400; } .sheet label.check > input { flex-basis: auto; width: 18px; height: 18px; accent-color: var(--accent); }
+kbd { font: 600 12px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--raise); }

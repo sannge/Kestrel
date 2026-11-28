@@ -36,7 +36,8 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
   // The first window gets longer to connect (a cold browser start), so a launch whose window never appears still ends.
   const watch = (ms = idleMs) => { clearTimeout(idle); if (!clients.size && opts.onIdle) idle = setTimeout(() => !clients.size && opts.onIdle!(), ms); };
   watch(idleMs * 8);
-  app.on((e) => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
+  let talk = false; // the talk key with no window open: open one, and start voice once it connects
+  app.on((e) => { if (e.type === 'talk' && !clients.size) { talk = true; opts.show?.(); } const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
   let origin = '';
 
   const server = http.createServer(async (req, res) => {
@@ -59,10 +60,12 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
       if (req.method === 'GET' && STATIC[url.pathname]) { const f = STATIC[url.pathname]!; return send(200, fs.readFileSync(nodePath.join(WEB, f), f.endsWith('.woff2') ? undefined : 'utf8'), TYPES[f.split('.').pop()!]); }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', connection: 'keep-alive' }).write(': hi\n\n');
+        if (talk) { talk = false; res.write('data: {"type":"talk"}\n\n'); }
         clients.add(res); watch(); req.on('close', () => { clients.delete(res); watch(); }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, state(app));
       if (req.method === 'GET' && url.pathname === '/api/history') return send(200, app.history.slice(-200));
+      if (req.method === 'GET' && url.pathname === '/api/screen') return send(200, { access: await app.screenStatus(), buddy: app.settings.buddy });
       if (req.method === 'GET' && url.pathname === '/api/memory') { await app.syncMemory(); return send(200, await app.memory.search(url.searchParams.get('q') ?? '', 8)); }
       if (req.method !== 'POST' || req.headers.origin !== origin) return send(405, { error: 'not allowed' });
       const b = (await body(req)) as Record<string, any>;
@@ -71,6 +74,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         case '/api/stop': app.stop(); return send(200);
         case '/api/servers/edit': if (!fs.existsSync(app.servers.file)) fs.writeFileSync(app.servers.file, '{\n  "mcpServers": {}\n}\n', { mode: 0o600 }); editFile(app.servers.file); return send(200);
         case '/api/servers': if (app.running) return send(409, { error: 'Still working on the last message.' }); await app.startServers(); return send(200, state(app));
+        case '/api/screen/allow': if (!['screen', 'control'].includes(b.what)) return send(400); return send(200, { access: await app.screenStatus(b.what) });
         case '/api/new': app.reset(); return send(200);
         case '/api/approve': return send(app.session.approvals.answer(String(b.id), String(b.key), b.yes === true) ? 200 : 410);
         case '/api/brain': if (!['claude', 'chatgpt', 'api'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
@@ -80,7 +84,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           if (b.model !== undefined && b.model !== null && (typeof b.model !== 'string' || b.model.length > 100)) return send(400, { error: 'That model name doesn’t look right.' });
           const model = b.model === undefined ? app.settings.model : b.model || undefined;
           if (model !== app.settings.model) app.forgetBrains();
-          Object.assign(app.settings, { notesDir, model }, b.embed ? { embed: cleanEmbed(b.embed) } : {});
+          Object.assign(app.settings, { notesDir, model }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {});
           saveSettings(app.settings, app.dir);
           if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
           return send(200, state(app));

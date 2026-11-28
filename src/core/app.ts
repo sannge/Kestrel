@@ -15,26 +15,26 @@ import { McpBridge } from '../brains/mcp.ts';
 import { TOOLS } from '../tools/index.ts';
 import { ToolServers } from '../tools/servers.ts';
 import { SCREEN_TOOLS } from '../tools/screen.ts';
-import { Helper } from '../screen/helper.ts';
+import { Helper, type Access } from '../screen/helper.ts';
 import { Jobs } from './jobs.ts';
 import { notify } from './notify.ts';
 import { forgetChat, loadChat, saveChat, type Line, type SavedChat } from './chat.ts';
 import type { LoginEvent } from '../brains/accounts.ts';
 
-export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string } | ({ type: 'login' } & Omit<LoginEvent, 'url'>);
+export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string } | ({ type: 'login' } & Omit<LoginEvent, 'url'>) | { type: 'talk' };
 
 export class App {
   readonly dir: string; readonly home = os.homedir();
   readonly settings: Settings; memory: Memory; readonly audit: Audit; readonly bridge = new McpBridge();
   session: Session; url = '';
-  readonly servers: ToolServers; readonly jobs: Jobs; readonly screen = new Helper();
+  readonly servers: ToolServers; readonly jobs: Jobs; readonly screen: Helper;
   #timer?: NodeJS.Timeout; #queue: string[] = [];
   #brains = new Map<string, Brain>(); #turn: AbortController | null = null;
   history: Line[] = []; #saved: SavedChat | null; readonly #chatFile: string;
   #listeners = new Set<(e: AppEvent) => void>();
 
-  constructor(dir = dataDir()) {
-    this.dir = dir; this.settings = loadSettings(dir, this.home);
+  constructor(dir = dataDir(), screen = new Helper()) {
+    this.dir = dir; this.screen = screen; this.settings = loadSettings(dir, this.home);
     this.memory = this.#openMemory();
     this.audit = new Audit(nodePath.join(dir, 'audit.jsonl'));
     this.servers = new ToolServers(nodePath.join(dir, 'mcp.json'));
@@ -138,6 +138,21 @@ export class App {
     if (!this.#turn) for (const t of this.servers.tools) this.session.tools.set(t.name, t);
     const bad = this.servers.status.filter((s) => !s.ok);
     if (bad.length) this.emit({ type: 'status', text: `Tool server ${bad.map((s) => `${s.name}: ${s.error}`).join('; ')}` });
+  }
+  /** Starts the screen helper: the talk key (Ctrl+Option+Space) and the buddy by the pointer that shows what Kestrel is doing. */
+  screenAccess: Access | null = null;
+  async startScreen(): Promise<void> {
+    if (!this.screen.installed) return;
+    this.screen.on('talk', () => this.emit({ type: 'talk' }));
+    this.screenAccess = await this.screen.start().catch((e: Error) => { console.error('[kestrel] screen helper:', e.message); return null; });
+    this.on((e) => {
+      const text = e.type === 'turn' ? (e.running ? 'Thinking…' : '') : e.type === 'tool' ? `${e.name.replace(/^.*__|_/g, ' ').trim()}…` : e.type === 'approval' ? 'Waiting for your yes' : null;
+      if (text !== null && this.settings.buddy && this.screenAccess) void this.screen.call('buddy', { on: e.type !== 'turn' || e.running, text }, 5000).catch(() => {});
+    });
+  }
+  async screenStatus(request?: 'screen' | 'control'): Promise<Access | null> {
+    if (!this.screen.installed) return null;
+    return (this.screenAccess = await this.screen.call<Access>(request ? 'request' : 'hello', request ? { what: request } : {}, 10_000).catch(() => this.screenAccess));
   }
   close() { clearInterval(this.#timer); this.stop(); this.memory.close(); void this.servers.close(); this.screen.close(); }
 }

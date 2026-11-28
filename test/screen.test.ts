@@ -10,6 +10,8 @@ import { Audit } from '../src/audit/log.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
 import { Helper } from '../src/screen/helper.ts';
 import { SCREEN_TOOLS } from '../src/tools/screen.ts';
+import { App } from '../src/core/app.ts';
+import { startServer } from '../src/server/http.ts';
 
 function setup(t: { after: (f: () => void) => void }, front = 'Mail') {
   const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-screen-'))), logFile = nodePath.join(home, 'steps.jsonl');
@@ -89,4 +91,31 @@ test('a scheduled run never looks at the screen, and the helper tells Kestrel wh
   await talk;
   s.unattended = true;
   assert.match((await s.call('look_at_screen', {})).text, /scheduled run/);
+});
+
+test('the talk key opens the window and starts voice, the buddy follows the turn, and Settings asks for permission', async (t) => {
+  const { screen, steps } = setup(t), dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-talk-'));
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes') }));
+  let shown = 0;
+  const app = new App(dir, screen), srv = await startServer(app, 0, { show: () => shown++ });
+  t.after(async () => { app.close(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); assert.ok(f()); };
+  await app.startScreen();
+  await until(() => shown === 1); // pressed with no window open: open one...
+  const cookie = (await fetch(srv.openUrl, { redirect: 'manual' })).headers.get('set-cookie')!.split(';')[0]!;
+  const events = (await fetch(`${srv.url}/api/events`, { headers: { cookie } })).body!.getReader();
+  let got = ''; while (!got.includes('"talk"')) got += new TextDecoder().decode((await events.read()).value); // ...which starts voice once it connects
+  await events.cancel();
+
+  const buddy = () => steps().filter((m) => m.cmd === 'buddy').map(({ on, text }) => ({ on, text }));
+  app.emit({ type: 'turn', running: true, brain: 'Claude' });
+  app.emit({ type: 'tool', id: '1', name: 'files__read_file', args: {}, level: 'safe', reason: '' });
+  app.emit({ type: 'turn', running: false, brain: 'Claude' });
+  await until(() => buddy().length === 3);
+  assert.deepEqual(buddy(), [{ on: true, text: 'Thinking…' }, { on: true, text: 'read file…' }, { on: false, text: '' }]);
+  app.settings.buddy = false; app.emit({ type: 'turn', running: true, brain: 'Claude' });
+  await new Promise((r) => setTimeout(r, 100)); assert.equal(buddy().length, 3, 'turned off in Settings');
+
+  assert.equal((await app.screenStatus('screen'))?.screen, true);
+  assert.deepEqual(steps().filter((m) => m.cmd === 'request').map((m) => m.what), ['screen']);
 });

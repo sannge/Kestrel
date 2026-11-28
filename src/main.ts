@@ -51,6 +51,7 @@ if (cmd === 'audit') {
   const idle = () => { if (!app.jobs.list.length) void quit(); };
   const srv = await startServer(app, undefined, cmd === '--no-open' ? {} : { show, onIdle: idle });
   const forget = writeInstance(app.dir, { port: Number(new URL(srv.url).port), pid: process.pid, key: srv.launchKey });
+  void app.startScreen(); // the talk key and the buddy; it never holds up the window
   await Promise.all([app.syncMemory().catch(() => {}), app.startServers().catch((e) => console.error('[kestrel] tool servers:', e))]);
   app.startJobs();
   console.log(`Kestrel is running at ${srv.url}  (brain: ${app.settings.brain}, notes: ${app.settings.notesDir})`);

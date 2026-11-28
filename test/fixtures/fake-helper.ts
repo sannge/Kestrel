@@ -17,6 +17,7 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     log(m); if (m.text === 'switch') front = { name: 'Terminal', id: 'com.apple.Terminal', pid: 7, title: 'zsh' };
     return ok({});
   }
-  if (m.cmd === 'point' || m.cmd === 'draw') { log(m); return ok({}); }
+  if (m.cmd === 'point' || m.cmd === 'draw' || m.cmd === 'buddy') { log(m); return ok({}); }
+  if (m.cmd === 'request') { log(m); return ok({ screen: true, control: true, platform: 'fake' }); }
   fail(`unknown ${m.cmd}`);
 });

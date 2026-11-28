@@ -16,7 +16,7 @@ function candidates(): string[] {
 export function openWindow(url: string, profileDir: string): ChildProcess | undefined {
   const browser = candidates().find((p) => fs.existsSync(p));
   if (!browser) return void openExternal(url);
-  const child = spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], { detached: true, stdio: 'ignore' });
+  const child = spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,860'], { detached: true, stdio: 'ignore' });
   child.on('error', () => void openExternal(url)); child.unref();
   return child;
 }
