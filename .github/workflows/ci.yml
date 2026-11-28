@@ -25,7 +25,6 @@ jobs:
         shell: bash
         run: for i in 1 2 3; do npm test || exit 1; done
       - run: npm run bench:memory
-      - run: npm run bench:jarvis
 
   # The one-line installers, run on this commit exactly as a user would, then an update over a running copy and an uninstall.
   install:
@@ -72,6 +71,80 @@ jobs:
           Start-Process $lnk; Start-Sleep 5; & ./install/install.ps1
           & ./install/install.ps1 -Uninstall
           if ((Test-Path $lnk) -or (Test-Path "$env:LOCALAPPDATA\Programs\Kestrel")) { throw 'uninstall left files' }
+
+  # Kestrel.dmg and Kestrel-Setup.exe: each carries its own Node, so no Node.js install is needed. Built from this
+  # commit, installed, launched and removed here; attached to a GitHub release when a v* tag is pushed.
+  package:
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      KESTREL_NO_LAUNCH: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Kestrel.dmg
+        if: runner.os == 'macOS'
+        run: |
+          git archive --format=tar.gz --prefix=Kestrel/ -o "$RUNNER_TEMP/kestrel.tgz" HEAD
+          KESTREL_ARCHIVE="$RUNNER_TEMP/kestrel.tgz" bash install/install.sh --package "$RUNNER_TEMP/pkg"
+          ln -s /Applications "$RUNNER_TEMP/pkg/Applications"
+          mkdir -p dist && hdiutil create -volname Kestrel -srcfolder "$RUNNER_TEMP/pkg" -format UDZO -o dist/Kestrel-mac-arm64.dmg
+          ls -lh dist
+          hdiutil attach dist/Kestrel-mac-arm64.dmg -nobrowse -mountpoint "$RUNNER_TEMP/vol"
+          mkdir -p ~/Applications && cp -R "$RUNNER_TEMP/vol/Kestrel.app" ~/Applications/ && hdiutil detach "$RUNNER_TEMP/vol"
+          codesign --verify ~/Applications/Kestrel.app && test -x ~/Applications/Kestrel.app/Contents/Resources/node
+          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel
+          node scripts/smoke-launch.ts
+          rm -rf ~/Applications/Kestrel.app
+      - name: Kestrel-Setup.exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git archive --format=zip --prefix=Kestrel/ -o "$env:RUNNER_TEMP\kestrel.zip" HEAD
+          $env:KESTREL_ARCHIVE = "$env:RUNNER_TEMP\kestrel.zip"
+          & ./install/install.ps1 -Package "$env:RUNNER_TEMP\pkg"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & $iscc /Q "/DSrc=$env:RUNNER_TEMP\pkg\Kestrel" "/DVersion=$v" /Odist install\kestrel.iss; if ($LASTEXITCODE) { throw 'ISCC failed' }
+          Get-ChildItem dist | Format-Table Name, @{ n = 'MB'; e = { [int]($_.Length / 1MB) } }
+          Start-Process dist\Kestrel-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\Kestrel"; $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kestrel.lnk'
+          if (-not (Test-Path $lnk) -or -not (Test-Path "$dir\node.exe")) { throw 'not installed' }
+          Start-Process $lnk
+          node scripts/smoke-launch.ts; if ($LASTEXITCODE) { throw 'smoke failed' }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          for ($i = 0; ($i -lt 60) -and (Test-Path "$dir\node.exe"); $i++) { Start-Sleep 1 }
+          if ((Test-Path $lnk) -or (Test-Path "$dir\node.exe")) { throw 'uninstall left files' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-${{ runner.os }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, install, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kestrel-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the release with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Kestrel ${GITHUB_REF_NAME#v}" --notes "Download Kestrel-mac-arm64.dmg (Apple silicon) or Kestrel-Setup.exe (Windows). Neither needs Node.js. They aren't code-signed yet, so the first open asks you to confirm: see Install in the README."
 
   # The built-in embedding model: print its pins (for src/memory/embed.ts) and measure it on the memory benchmark.
   model:

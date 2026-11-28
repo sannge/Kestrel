@@ -20,27 +20,36 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 |---|---|
 | **🔑 Your own subscriptions**<br/>Sign in to Claude or ChatGPT from Settings with each provider's own page. Switch brains mid-day; the Claude API works too. | **🎙️ Talk to it**<br/>Gemini Live voice. Your key never leaves your computer: the session runs on a one-use token locked to Kestrel's tools. |
 | **🧠 Remembers your notes**<br/>Plain Markdown, indexed in SQLite by words and by meaning, with a small model that runs on your computer. | **🛡️ One safety door**<br/>Every tool call is checked. Safe steps run, risky ones ask you once, dangerous ones never run. |
-| **🧯 Leak and injection guard**<br/>Once your files are in the chat, sending anything out asks first. Once web text is in, every action asks first. | **🖥️ A real desktop app**<br/>One-line install, an icon in Applications or the Start menu, one running copy, quits when you close it. |
+| **🧯 Leak and injection guard**<br/>Once your files are in the chat, sending anything out asks first. Once web text is in, every action asks first. | **🖥️ A real desktop app**<br/>A .dmg or .exe download, or a one-line install. An icon in Applications or the Start menu, one running copy, quits when you close it. |
 
 ## Install
 
-You need [Node.js 22.18 or newer](https://nodejs.org) (the LTS is fine). Then paste one line.
+**Download the app** (no Node.js needed):
 
-**macOS** (Terminal):
+| | |
+|---|---|
+| **macOS** (Apple silicon) | [Kestrel-mac-arm64.dmg](https://github.com/sannge/Kestrel/releases/latest/download/Kestrel-mac-arm64.dmg): open it and drag Kestrel to Applications. |
+| **Windows** (x64) | [Kestrel-Setup.exe](https://github.com/sannge/Kestrel/releases/latest/download/Kestrel-Setup.exe): run it. No admin rights needed. |
+
+They aren't code-signed yet, so the first open asks you to confirm. On a Mac, open Kestrel once, then go to **System Settings > Privacy & Security** and click **Open Anyway**. On Windows, click **More info > Run anyway**. Each release lists SHA-256 checksums in `SHA256SUMS.txt`.
+
+**Or install with one line**, which also works on Intel Macs. You need [Node.js 22.18 or newer](https://nodejs.org) (the LTS is fine).
+
+macOS (Terminal):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.sh | bash
 ```
 
-**Windows** (PowerShell):
+Windows (PowerShell):
 
 ```powershell
 irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1 | iex
 ```
 
-Kestrel appears in `~/Applications` and on the Desktop on a Mac, and in the Start menu and on the Desktop on Windows. Run the same line again to update. It takes about 1 GB of disk on a Mac and 1.1 GB on Windows, mostly the Claude and ChatGPT sign-in programs, which come with it so there's nothing else to install. Your notes, settings and keys are never touched by an install or an update.
+Kestrel appears in Applications and on the Desktop on a Mac, and in the Start menu and on the Desktop on Windows. Run the same line again, or download the newer release, to update. It takes about 1 GB of disk on a Mac and 1.1 GB on Windows, mostly the Claude and ChatGPT sign-in programs, which come with it so there's nothing else to install. Your notes, settings and keys are never touched by an install or an update.
 
-**Uninstall:**
+**Uninstall** a one-line install:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.sh | bash -s -- --uninstall
@@ -50,9 +59,9 @@ curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1))) -Uninstall
 ```
 
-On Windows you can also remove it from **Settings > Apps**. Your settings and history stay in Kestrel's data folder until you delete it.
+If you used the downloads, drag Kestrel.app to the Trash on a Mac, or remove it from **Settings > Apps** on Windows (that works for the one-line install too). Your settings and history stay in Kestrel's data folder until you delete it.
 
-Both installers are short scripts you can read first: [install.sh](install/install.sh), [install.ps1](install/install.ps1). CI runs them on every commit on a fresh Mac and Windows machine, launches the app from its icon, updates it while it's running and uninstalls it.
+Both installers are short scripts you can read first: [install.sh](install/install.sh), [install.ps1](install/install.ps1). CI runs them, and builds and installs the .dmg and .exe, on every commit on a fresh Mac and Windows machine: it launches the app from its icon, updates it while it's running and uninstalls it.
 
 ## Set up, all in Settings
 
@@ -127,12 +136,12 @@ flowchart LR
 
 **A bundled model with an escape hatch.** The built-in model makes paraphrase search work with no setup and no data leaving the computer. Pinning it by checksum means a changed file is refused, and the endpoint option covers anyone who wants a bigger model.
 
-**One-line installers now, signed packages later.** A script anyone can read installs the same code CI tests. A signed `.dmg` and `.exe` would remove the Node requirement and the "unknown developer" step, but need paid Apple and Windows signing certificates; the app is built so that can be added without changing it.
+**Packages built from the installers.** The `.dmg` and `.exe` are made by the same scripts as the one-line install, plus their own copy of Node, so there's one build to test and nothing extra to install. Signing them would remove the "confirm on first open" step but needs paid Apple and Windows certificates; the build is ready for that without other changes.
 
 ## Layout
 
 ```
-install      the one-line installers for macOS and Windows
+install      the one-line installers and the .exe build (the .dmg is built by install.sh)
 assets       app icons
 src/safety   the policy: paths, shell lexer and rules, web addresses, taint, approvals
 src/core     the session door, app state, Settings' connection tests
@@ -142,7 +151,7 @@ src/memory   SQLite index over Markdown notes, embedding models
 src/audit    hash-chained log
 src/server   local server, app window, single running copy, Gemini Live tokens
 web          the app window (no framework, no build)
-bench        memory recall benchmark and safety conformance cases
+bench        memory recall benchmark
 scripts      size check, live check, model pinning, screenshots
 docs         screenshots
 ```

@@ -1,0 +1,40 @@
+; Kestrel-Setup.exe, built in CI from a folder that carries its own Node:
+;   .\install\install.ps1 -Package DIR
+;   ISCC.exe /DSrc=DIR\Kestrel /DVersion=0.2.0 /Odist install\kestrel.iss
+; Per-user install like the one-line installer: no admin rights, same folder, listed in Settings > Apps.
+#define Run '--disable-warning=ExperimentalWarning ""{app}\bin\kestrel.mjs"" launch'
+
+[Setup]
+AppId=Kestrel
+AppName=Kestrel
+AppVersion={#Version}
+AppPublisher=Kestrel
+AppPublisherURL=https://github.com/sannge/Kestrel
+DefaultDirName={localappdata}\Programs\Kestrel
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputBaseFilename=Kestrel-Setup
+SetupIconFile={#Src}\assets\kestrel.ico
+UninstallDisplayIcon={app}\assets\kestrel.ico
+Compression=lzma2
+SolidCompression=yes
+CloseApplications=yes
+WizardStyle=modern
+
+[InstallDelete]
+; An update replaces the whole app, so files a newer version dropped don't linger. Your data lives elsewhere.
+Type: filesandordirs; Name: "{app}"
+
+[Files]
+Source: "{#Src}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[Icons]
+; node.exe is a console program: start it minimized; it hands off to a hidden background copy and exits at once.
+Name: "{userprograms}\Kestrel"; Filename: "{app}\node.exe"; Parameters: "{#Run}"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\assets\kestrel.ico"; Flags: runminimized
+Name: "{userdesktop}\Kestrel"; Filename: "{app}\node.exe"; Parameters: "{#Run}"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\assets\kestrel.ico"; Flags: runminimized
+
+[Run]
+Filename: "{app}\node.exe"; Parameters: "{#Run}"; WorkingDir: "{%USERPROFILE}"; Description: "Open Kestrel"; Flags: nowait postinstall skipifsilent runminimized

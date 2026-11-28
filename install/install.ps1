@@ -2,11 +2,12 @@
 # and lists it in Settings > Apps so it can be removed from there. No admin rights needed.
 #   Install or update:  irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1 | iex
 #   Uninstall:          & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1))) -Uninstall
-param([switch]$Uninstall)
+#   Build for the .exe: .\install\install.ps1 -Package DIR   (DIR\Kestrel with its own Node, nothing installed; see kestrel.iss)
+param([switch]$Uninstall, [string]$Package)
 & {
   $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-  $Dir = Join-Path $env:LOCALAPPDATA 'Programs\Kestrel'
+  $Dir = if ($Package) { Join-Path $Package 'Kestrel' } else { Join-Path $env:LOCALAPPDATA 'Programs\Kestrel' }
   $Data = Join-Path $env:APPDATA 'Kestrel'
   $Links = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Kestrel.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kestrel.lnk'))
   $Reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel'
@@ -46,12 +47,14 @@ param([switch]$Uninstall)
       & npm ci --omit=dev --no-audit --no-fund --loglevel=error; if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
       & $node --disable-warning=ExperimentalWarning scripts\prune-native.ts; if ($LASTEXITCODE -ne 0) { throw 'Pruning failed.' }
     } finally { Pop-Location }
-    Stop-Kestrel
+    if (-not $Package) { Stop-Kestrel }
     if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
     Rename-Item $new (Split-Path $Dir -Leaf)
   } finally {
     Remove-Item $stage, "$stage.zip" -Recurse -Force -ErrorAction SilentlyContinue
   }
+
+  if ($Package) { Copy-Item $node "$Dir\node.exe"; Write-Host "Built $Dir"; return }
 
   # node.exe is a console program: start it minimized; it hands off to a hidden background copy and exits at once.
   $ws = New-Object -ComObject WScript.Shell

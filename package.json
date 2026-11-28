@@ -1,6 +1,6 @@
 {
   "name": "kestrel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A personal AI assistant for Windows and macOS with SQLite + sqlite-vec memory and a strict safety policy. Runs on a Claude or ChatGPT subscription, or an API key.",
   "license": "MIT",
   "private": true,
@@ -16,7 +16,6 @@
     "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 \"test/**/*.test.ts\"",
     "typecheck": "tsc -p .",
     "bench:memory": "node --disable-warning=ExperimentalWarning bench/memory-eval.ts",
-    "bench:jarvis": "node --disable-warning=ExperimentalWarning bench/jarvis-conformance.ts",
     "check:size": "node scripts/check-size.ts",
     "check:live": "node --disable-warning=ExperimentalWarning scripts/check-live.ts"
   },

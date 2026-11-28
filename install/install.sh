@@ -3,10 +3,12 @@
 # inside the bundle, so removing the app removes everything but your settings, notes and keychain entries.
 #   Install or update:  curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.sh | bash
 #   Uninstall:          curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.sh | bash -s -- --uninstall
+#   Build for a .dmg:   bash install/install.sh --package DIR   (DIR/Kestrel.app with its own Node, nothing installed)
 set -euo pipefail
 [ "$(uname -s)" = Darwin ] || { echo "This installer is for macOS. On Windows, use install.ps1."; exit 1; }
 
-BUNDLE="$HOME/Applications/Kestrel.app"
+PKG=; [ "${1:-}" != --package ] || PKG="${2:?--package needs a folder}"
+BUNDLE="${PKG:-$HOME/Applications}/Kestrel.app"
 LINK="$HOME/Desktop/Kestrel.app"
 DATA="$HOME/Library/Application Support/Kestrel"
 
@@ -36,8 +38,8 @@ else curl -fsSL "https://codeload.github.com/sannge/Kestrel/tar.gz/${KESTREL_REF
 echo "Installing (a few minutes the first time)…"
 (cd "$STAGE/app" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && "$NODE" --disable-warning=ExperimentalWarning scripts/prune-native.ts)
 
-stop_running
-rm -rf "$BUNDLE"; mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources" "$HOME/Applications"
+[ -n "$PKG" ] || stop_running
+rm -rf "$BUNDLE"; mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 mv "$STAGE/app" "$BUNDLE/Contents/Resources/app"
 cp "$BUNDLE/Contents/Resources/app/assets/kestrel.icns" "$BUNDLE/Contents/Resources/kestrel.icns"
 VERSION=$("$NODE" -p 'require(process.argv[1]).version' "$BUNDLE/Contents/Resources/app/package.json")
@@ -54,13 +56,17 @@ cat > "$BUNDLE/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-# Finder starts apps with a bare PATH, so the launcher remembers this Node and looks in the usual places if it moves.
+# The .dmg build carries its own Node. Otherwise Finder starts apps with a bare PATH, so the launcher remembers
+# this Node and looks in the usual places if it moves.
+[ -z "$PKG" ] || cp "$NODE" "$BUNDLE/Contents/Resources/node"
 cat > "$BUNDLE/Contents/MacOS/Kestrel" <<LAUNCH
 #!/bin/sh
-N="$NODE"; [ -x "\$N" ] || N=\$(PATH="/opt/homebrew/bin:/usr/local/bin:\$PATH" command -v node)
-exec "\$N" --disable-warning=ExperimentalWarning "\$(dirname "\$0")/../Resources/app/bin/kestrel.mjs" launch
+R="\$(dirname "\$0")/../Resources"; N="\$R/node"
+[ -x "\$N" ] || N="$NODE"; [ -x "\$N" ] || N=\$(PATH="/opt/homebrew/bin:/usr/local/bin:\$PATH" command -v node)
+exec "\$N" --disable-warning=ExperimentalWarning "\$R/app/bin/kestrel.mjs" launch
 LAUNCH
 chmod +x "$BUNDLE/Contents/MacOS/Kestrel"
+if [ -n "$PKG" ]; then codesign --force --sign - "$BUNDLE"; echo "Built $BUNDLE"; exit 0; fi
 [ -e "$LINK" ] || ln -s "$BUNDLE" "$LINK"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$BUNDLE" 2>/dev/null || true
 
