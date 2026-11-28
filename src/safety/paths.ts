@@ -1,0 +1,122 @@
+// Where files may be read or written. Paths are compared as lower-case, forward-slash strings on every platform:
+// macOS and Windows disks ignore case, so "~/.SSH/id_rsa" is the same file as "~/.ssh/id_rsa".
+import fs from 'node:fs';
+import nodePath from 'node:path';
+import { ask, block, safe, type Verdict } from './verdict.ts';
+
+const posix = nodePath.posix;
+export const slash = (p: unknown): string => String(p ?? '').replace(/\\/g, '/');
+const isAbs = (p: string): boolean => p.startsWith('/') || /^[a-z]:\//i.test(p);
+const fold = (p: string): string => p.toLowerCase();
+// Windows ignores trailing dots and spaces in names (".ssh." is ".ssh"): strip them so they can't dodge a rule.
+const trimWin = (p: string): string => p.replace(/[. ]+(?=\/|$)/g, (m, i: number) => (i === 0 || p[i - 1] === '/' ? m : ''));
+
+/** Secrets: keys, tokens, passwords, cookies, keychains, shell history and AI-subscription logins. Never read. */
+const SECRET = [
+  /(^|\/)\.(ssh|gnupg|aws|azure|pki|password-store|tauri|gg)(\/|$)/, /(^|\/)\.kube\/config$/, /(^|\/)\.docker\/config\.json$/,
+  /(^|\/)\.(netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)$/, /(^|\/)\.config\/(gh|gcloud|op|anthropic|hub)(\/|$)/,
+  /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.json$/,
+  /(^|\/)jarvis\/data\/secrets\.json$/, /(^|\/)library\/(keychains|cookies)(\/|$)/, /\/(cookies|login data|web data)(-journal)?$/,
+  /(^|\/)\.env(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
+  /(^|\/)\.(bash|zsh|fish|python|node_repl|psql|mysql)_history$/, /(^|\/)\.zsh_sessions(\/|$)/, /(^|\/)consolehost_history\.txt$/,
+  /(^|\/)appdata\/(roaming\/microsoft\/(credentials|protect|crypto|systemcertificates)|local\/microsoft\/credentials)(\/|$)/,
+  /\/(user data|profiles)\/.*\/(cookies|login data|logins\.json|key4\.db)$/, /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/,
+  /(^|\/)\.mozilla\/.*\/(cookies\.sqlite|logins\.json|key4\.db|cert9\.db)$/,
+];
+/** Other apps' private data: reading it sets off macOS privacy prompts or reaches mail and messages. */
+const PRIVATE = [
+  /(^|\/)library\/(containers|group containers|application support\/com\.apple\.tcc|mail|messages|safari|calendars|photos|accounts|metadata\/coreduet)(\/|$)/,
+  /(^|\/)pictures\/photos library\.photoslibrary(\/|$)/, /(^|\/)music\/(music|itunes)(\/|$)/, /(^|\/)appdata\/local\/packages(\/|$)/,
+];
+/** Writing here could make something run later on its own, or change how the system or this app behaves. */
+const NO_WRITE = [
+  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc)$/,
+  /(^|\/)\.config\/(fish|autostart|autostart-scripts|systemd|environment\.d|git|plasma-workspace\/(env|shutdown))(\/|$)/,
+  /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.(desktop|app|plist|lnk|url|scr)(\/|$)/,
+  /(^|\/)library\/(launchagents|launchdaemons|startupitems|preferences|keychains|application support\/com\.apple)(\/|$)/,
+  /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)(jarvis\/(skills|data)|kestrel)(\/|$)/, /(^|\/)crontab$/, /\/start menu\/programs\/startup(\/|$)/,
+  /(^|\/)documents\/(windows)?powershell\/.*profile\.ps1$/, /^[a-z]:\/(windows|program files( \(x86\))?|programdata)(\/|$)/,
+];
+const SYSTEM = /^\/(system|usr|bin|sbin|etc|private\/(etc|var)|library|applications|var|opt|cores|boot|dev|proc|sys|lib|lib64|root|snap)(\/|$)/;
+
+/** An absolute, normalized, forward-slash path: "~" and relative paths resolve against home (or cwd). */
+export function resolvePath(p: string, home: string, cwd = home): string {
+  const s = trimWin(slash(p).trim()), h = slash(home), c = slash(cwd);
+  const abs = s === '~' ? h : s.startsWith('~/') ? posix.join(h, s.slice(2)) : isAbs(s) ? s : posix.join(c, s);
+  return posix.normalize(abs).replace(/(.)\/$/, '$1');
+}
+const relTo = (abs: string, home: string): string => (abs === home ? '' : abs.startsWith(home + '/') ? abs.slice(home.length + 1) : abs);
+
+/** Where a path really leads once symlinks are followed: the deepest part that exists is resolved, the rest kept. */
+export function realOf(abs: string, depth = 0): string {
+  if (depth > 8) return abs;
+  const rest: string[] = [];
+  for (let at = abs; ;) {
+    try {
+      if (fs.lstatSync(at).isSymbolicLink()) {
+        const t = slash(fs.readlinkSync(at));
+        return realOf(posix.join(isAbs(t) ? t : posix.join(posix.dirname(at), t), ...rest), depth + 1);
+      }
+      return posix.join(slash(fs.realpathSync.native(at)), ...rest);
+    } catch {
+      const up = posix.dirname(at);
+      if (up === at) return abs;
+      rest.unshift(posix.basename(at));
+      at = up;
+    }
+  }
+}
+/** The path as written and where it really leads (lower-cased), each also relative to home. */
+function forms(abs: string, home: string): string[] {
+  const h = fold(slash(home)), hr = fold(realOf(slash(home)));
+  const all = new Set([abs, realOf(abs)].map(fold));
+  return [...all].flatMap((a) => [a, relTo(a, h), relTo(a, hr)]);
+}
+const hits = (abs: string, home: string, rules: RegExp[]): boolean => forms(abs, home).some((f) => rules.some((re) => re.test(f)));
+
+export const isSecretPath = (abs: string, home: string): boolean => hits(abs, home, SECRET);
+export const isPrivatePath = (abs: string, home: string): boolean => hits(abs, home, PRIVATE);
+export const isNoWritePath = (abs: string, home: string): boolean => hits(abs, home, [...SECRET, ...NO_WRITE]) || forms(abs, home).some((f) => SYSTEM.test(f));
+
+/** Folders that are home itself, a whole disk, or the folder all users live in: too broad to search or remove. */
+export function isBroad(abs: string, home: string): boolean {
+  const a = fold(abs), h = fold(slash(home));
+  return a === h || a === '/' || /^[a-z]:$/.test(a) || /^[a-z]:\/$/.test(a) || /^\/(users|home|volumes)$/.test(a) || /^[a-z]:\/users$/.test(a)
+    || a === `${h}/library` || a === `${h}/appdata`;
+}
+
+/** Whether `abs` is in (or is) one of the read-only folders, following links, in any letter case. */
+export function inReadOnly(abs: string, home: string, readOnly: string[] = []): boolean {
+  if (!readOnly.length) return false;
+  const mine = [abs, realOf(abs)].map(fold);
+  return readOnly.some((d) => {
+    const o = resolvePath(d, home);
+    return [o, realOf(o)].map(fold).some((r) => mine.some((a) => a === r || a.startsWith(r + '/')));
+  });
+}
+export const READ_ONLY_REASON = 'That folder is read-only evidence, so nothing in it may change.';
+
+export interface ReadOpts { recursive?: boolean; cwd?: string }
+export function checkRead(p: string, home: string, { recursive = false, cwd }: ReadOpts = {}): Verdict & { path: string } {
+  const abs = resolvePath(p, home, cwd);
+  if (isSecretPath(abs, home)) return { ...block(`${p} holds passwords or keys, so I never read it.`), path: abs };
+  if (isPrivatePath(abs, home)) return { ...block(`${p} is another app's private data.`), path: abs };
+  if (recursive && isBroad(abs, home)) return { ...block(`Searching all of ${p || '/'} reaches into every app's data. Pick a specific folder.`), path: abs };
+  return { ...safe(), path: abs };
+}
+
+export interface WriteOpts { exists?: boolean; own?: string | null; readOnly?: string[]; cwd?: string }
+/** New files inside home (or the temp folder) are fine; overwriting asks; protected places never. */
+export function checkWrite(p: string, home: string, { exists = false, own = null, readOnly = [], cwd }: WriteOpts = {}): Verdict & { path: string } {
+  const abs = resolvePath(p, home, cwd);
+  if (inReadOnly(abs, home, readOnly)) return { ...block(READ_ONLY_REASON), path: abs };
+  if (isNoWritePath(abs, home)) return { ...block(`${p} is protected (keys, settings, startup files or an app), so I won't write to it.`), path: abs };
+  const roots = [slash(home), realOf(slash(home))].map(fold);
+  const inside = (a: string) => roots.some((h) => a.startsWith(h + '/')) || /^\/(private\/)?tmp\//.test(a);
+  if (![abs, realOf(abs)].map(fold).every(inside)) return { ...block(`I only write inside your home folder, not ${p}.`), path: abs };
+  if (exists && own) {
+    const o = resolvePath(own, home), mine = [o, realOf(o)].map(fold);
+    if ([abs, realOf(abs)].map(fold).every((a) => mine.some((d) => a === d || a.startsWith(d + '/')))) return { ...safe(), path: abs };
+  }
+  return { ...(exists ? ask(`Overwrite ${relTo(abs, slash(home)) || abs}?`) : safe()), path: abs };
+}
