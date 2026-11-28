@@ -1,0 +1,191 @@
+{
+ "notes": {
+  "dentist": "Dr. Patel's dental office is on Oak Street. Cleaning appointments are every six months; next one is booked for March.",
+  "car": "The Honda Civic needs an oil change every 5,000 miles. Last service was at Jiffy Lube in October.",
+  "wifi": "Home wifi network is called Maple-5G. The router is a Netgear Nighthawk in the hallway closet.",
+  "mom-birthday": "Mom's birthday is June 14. She likes orchids and Italian restaurants, especially Carmine's.",
+  "passport": "Passport renewal: the form is DS-82, mail it with a photo and a check. Takes about eight weeks.",
+  "gym": "Gym membership at Planet Fitness, billed on the 17th. Cancelling requires a letter or an in-person visit.",
+  "coffee": "Favorite coffee order is an oat milk flat white, no sugar. Usual caf\u00e9 is Blue Bottle downtown.",
+  "allergy-cat": "Allergic to cats; take cetirizine before visiting Dana's apartment because she has two cats.",
+  "kestrel-project": "Kestrel is a personal assistant project in TypeScript with SQLite memory and a strict safety policy.",
+  "taxes": "Tax documents go in the Finance folder. The accountant is Lisa Moreno; filing deadline is April 15.",
+  "plants": "Water the fiddle leaf fig once a week. The snake plant only needs watering every three weeks.",
+  "running": "Training for a half marathon in May. Long runs on Sundays, intervals on Wednesdays.",
+  "recipes": "Grandma's lasagna recipe uses ricotta, nutmeg and fresh basil. Bake at 375 for forty-five minutes.",
+  "insurance": "Renter's insurance is with Lemonade. Policy renews in September; deductible is 500 dollars.",
+  "school": "Heather is the contact at the kids' school for enrollment questions and field trip forms.",
+  "laptop": "The work laptop is a MacBook Pro M3. IT ticket portal handles password resets and software installs.",
+  "travel-japan": "Trip to Japan planned for autumn: Tokyo first, then Kyoto by shinkansen. Need a JR pass.",
+  "books": "Currently reading Project Hail Mary. Next on the list is The Three-Body Problem.",
+  "electric": "Electricity bill comes from ComEd around the 3rd of each month and is paid by autopay.",
+  "vet": "The dog, Biscuit, sees Dr. Nguyen at Lakeview Animal Hospital. Vaccines are due in August.",
+  "meeting-notes": "Weekly sync with the design team is Tuesday at 10. Agenda goes in the shared doc beforehand.",
+  "garage": "Garage door code was changed last spring. The opener remote battery is a CR2032.",
+  "spanish": "Learning Spanish with Duolingo, twenty minutes a day. Practising conversation with Luc\u00eda on Fridays.",
+  "budget": "Monthly budget: groceries around 600, dining out 250, savings transfer on payday.",
+  "piano": "Piano lessons with Mr. Okafor on Thursday afternoons. Practising Chopin's Nocturne in E-flat."
+ },
+ "queries": [
+  {
+   "q": "when is the next dentist cleaning",
+   "want": "dentist"
+  },
+  {
+   "q": "dental checkup",
+   "want": "dentist"
+  },
+  {
+   "q": "oil changes for the civic",
+   "want": "car"
+  },
+  {
+   "q": "what is the wifi called",
+   "want": "wifi"
+  },
+  {
+   "q": "router location",
+   "want": "wifi"
+  },
+  {
+   "q": "gift ideas for mom",
+   "want": "mom-birthday"
+  },
+  {
+   "q": "mothers birthday",
+   "want": "mom-birthday"
+  },
+  {
+   "q": "renewing my passport",
+   "want": "passport"
+  },
+  {
+   "q": "how do I cancel the gym",
+   "want": "gym"
+  },
+  {
+   "q": "cancellation planet fitness",
+   "want": "gym"
+  },
+  {
+   "q": "my usual coffee",
+   "want": "coffee"
+  },
+  {
+   "q": "cat allergies medicine",
+   "want": "allergy-cat"
+  },
+  {
+   "q": "visiting dana",
+   "want": "allergy-cat"
+  },
+  {
+   "q": "what language is kestrel written in",
+   "want": "kestrel-project"
+  },
+  {
+   "q": "who is our accountant",
+   "want": "taxes"
+  },
+  {
+   "q": "tax filing deadline",
+   "want": "taxes"
+  },
+  {
+   "q": "how often to water plants",
+   "want": "plants"
+  },
+  {
+   "q": "marathon training schedule",
+   "want": "running"
+  },
+  {
+   "q": "lasagne recipe",
+   "want": "recipes"
+  },
+  {
+   "q": "renters insurance renewal",
+   "want": "insurance"
+  },
+  {
+   "q": "school enrolment contact",
+   "want": "school"
+  },
+  {
+   "q": "reset password on the work macbook",
+   "want": "laptop"
+  },
+  {
+   "q": "japan itinerary kyoto",
+   "want": "travel-japan"
+  },
+  {
+   "q": "what am I reading",
+   "want": "books"
+  },
+  {
+   "q": "electric bill autopay",
+   "want": "electric"
+  },
+  {
+   "q": "biscuit vaccinations",
+   "want": "vet"
+  },
+  {
+   "q": "design team meetings",
+   "want": "meeting-notes"
+  },
+  {
+   "q": "garage opener battery",
+   "want": "garage"
+  },
+  {
+   "q": "practicing spanish",
+   "want": "spanish"
+  },
+  {
+   "q": "grocery budget",
+   "want": "budget"
+  },
+  {
+   "q": "piano lesson day",
+   "want": "piano"
+  },
+  {
+   "q": "chopin nocturne",
+   "want": "piano"
+  },
+  {
+   "q": "nighthawk",
+   "want": "wifi"
+  },
+  {
+   "q": "restaurant mom likes",
+   "want": "mom-birthday"
+  },
+  {
+   "q": "pasport form",
+   "want": "passport"
+  },
+  {
+   "q": "dentst appointment",
+   "want": "dentist"
+  },
+  {
+   "q": "vaccine for the dog",
+   "want": "vet"
+  },
+  {
+   "q": "watering schedule",
+   "want": "plants"
+  },
+  {
+   "q": "insurence deductible",
+   "want": "insurance"
+  },
+  {
+   "q": "shinkansen tickets",
+   "want": "travel-japan"
+  }
+ ]
+}

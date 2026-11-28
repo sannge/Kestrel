@@ -1,0 +1,99 @@
+// Memory: markdown notes on disk, indexed in SQLite, searched by words and by meaning together.
+import fs from 'node:fs';
+import nodePath from 'node:path';
+import { createHash } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { openDb, tx, vecBlob } from './db.ts';
+import { chunkMarkdown } from './chunk.ts';
+import { HashEmbedder, words, type Embedder } from './embed.ts';
+
+export interface Hit { path: string; heading: string; text: string; line: number; score: number }
+const RRF_K = 60;
+const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export class Memory {
+  readonly db: DatabaseSync;
+  readonly notes: string;
+  readonly #embedder: Embedder;
+  constructor({ dbFile, notesDir, embedder = new HashEmbedder() }: { dbFile: string; notesDir: string; embedder?: Embedder }) {
+    fs.mkdirSync(notesDir, { recursive: true });
+    fs.mkdirSync(nodePath.dirname(dbFile), { recursive: true });
+    this.notes = notesDir; this.#embedder = embedder; this.db = openDb(dbFile, embedder.dim);
+  }
+  close(): void { this.db.close(); }
+
+  /** Brings the index up to date with the notes folder: only changed files are re-read. */
+  async sync(): Promise<{ indexed: number; removed: number }> {
+    const seen = new Set<string>();
+    let indexed = 0;
+    for (const file of walk(this.notes)) {
+      const rel = nodePath.relative(this.notes, file).split(nodePath.sep).join('/');
+      seen.add(rel);
+      const stat = fs.statSync(file), row = this.db.prepare('select sha, mtime from files where path = ?').get(rel) as { sha: string; mtime: number } | undefined;
+      if (row && row.mtime === Math.floor(stat.mtimeMs)) continue;
+      const text = fs.readFileSync(file, 'utf8'), sha = createHash('sha256').update(text).digest('hex');
+      if (row?.sha === sha) { this.db.prepare('update files set mtime = ? where path = ?').run(Math.floor(stat.mtimeMs), rel); continue; }
+      await this.#index(rel, text, sha, Math.floor(stat.mtimeMs));
+      indexed++;
+    }
+    const gone = (this.db.prepare('select path from files').all() as { path: string }[]).filter((r) => !seen.has(r.path));
+    tx(this.db, () => gone.forEach((r) => this.#drop(r.path)));
+    return { indexed, removed: gone.length };
+  }
+
+  async #index(rel: string, text: string, sha: string, mtime: number): Promise<void> {
+    const chunks = chunkMarkdown(text), vectors = await this.#embedder.embed(chunks.map((c) => `${c.heading}\n${c.text}`));
+    tx(this.db, () => {
+      this.#drop(rel);
+      this.db.prepare('insert into files (path, sha, mtime) values (?, ?, ?)').run(rel, sha, mtime);
+      const add = this.db.prepare('insert into chunks (path, heading, text, line) values (?, ?, ?, ?)');
+      const fts = this.db.prepare('insert into chunks_fts (rowid, text, heading) values (?, ?, ?)');
+      const vec = this.db.prepare('insert into chunks_vec (rowid, embedding) values (?, ?)');
+      chunks.forEach((c, i) => {
+        const id = BigInt(add.run(rel, c.heading, c.text, c.line).lastInsertRowid);
+        fts.run(id, c.text, c.heading);
+        vec.run(id, vecBlob(vectors[i]!));
+      });
+    });
+  }
+  #drop(rel: string): void {
+    const ids = (this.db.prepare('select id from chunks where path = ?').all(rel) as { id: number }[]).map((r) => BigInt(r.id));
+    const fts = this.db.prepare('delete from chunks_fts where rowid = ?'), vec = this.db.prepare('delete from chunks_vec where rowid = ?');
+    for (const id of ids) { fts.run(id); vec.run(id); }
+    this.db.prepare('delete from files where path = ?').run(rel);
+  }
+
+  /** Word search and meaning search, merged by reciprocal rank fusion: a note found by both ranks highest. */
+  async search(query: string, k = 5): Promise<Hit[]> {
+    const terms = [...new Set(words(query))].slice(0, 32);
+    if (!terms.length) return [];
+    const ranks = new Map<number, number>();
+    const add = (ids: number[]) => ids.forEach((id, r) => ranks.set(id, (ranks.get(id) ?? 0) + 1 / (RRF_K + r + 1)));
+    const match = terms.map((t) => `"${t}"`).join(' OR ');
+    add((this.db.prepare('select rowid as id from chunks_fts where chunks_fts match ? order by bm25(chunks_fts, 1.0, 0.5) limit 50').all(match) as { id: number }[]).map((r) => r.id));
+    const [qv] = await this.#embedder.embed([query]);
+    add((this.db.prepare('select rowid as id from chunks_vec where embedding match ? and k = 50 order by distance').all(vecBlob(qv!)) as { id: number }[]).map((r) => r.id));
+    const top = [...ranks].sort((a, b) => b[1] - a[1]).slice(0, k);
+    const get = this.db.prepare('select path, heading, text, line from chunks where id = ?');
+    return top.map(([id, score]) => ({ ...(get.get(id) as Omit<Hit, 'score'>), score }));
+  }
+
+  /** Saves a fact to today's inbox note and indexes it straight away. */
+  async remember(fact: string, when = new Date()): Promise<string> {
+    const rel = `inbox/${today(when)}.md`, file = nodePath.join(this.notes, rel);
+    fs.mkdirSync(nodePath.dirname(file), { recursive: true });
+    const line = `- ${fact.replace(/\s+/g, ' ').trim()} _(${when.toISOString().slice(11, 16)})_\n`;
+    fs.appendFileSync(file, fs.existsSync(file) ? line : `# Inbox ${today(when)}\n\n${line}`);
+    await this.sync();
+    return rel;
+  }
+}
+
+function* walk(dir: string): Generator<string> {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name.startsWith('.')) continue;
+    const p = nodePath.join(dir, e.name);
+    if (e.isDirectory()) yield* walk(p);
+    else if (e.isFile() && /\.(md|markdown|txt)$/i.test(e.name)) yield p;
+  }
+}
