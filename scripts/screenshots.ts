@@ -47,12 +47,12 @@ await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, devi
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 await cdp('Page.navigate', { url: srv.openUrl }); await sleep(2500);
 // Real tool calls through Kestrel's door in Auto: reads and a note edit just run (backed up), replacing a file elsewhere asks first.
-const tool = (name: string, args: object) => `fetch('/api/live/tool', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ name, args })}) })`;
-await js(`${tool('search_memory', { query: 'when is the car due for service' })}.then((r) => r.json())`);
-await js(`${tool('read_file', { path: '~/Documents/Kestrel Notes/car.md' })}.then((r) => r.json())`);
-void js(tool('run_command', { command: 'ls ~/Documents' }));
-await js(`${tool('write_file', { path: '~/Documents/Kestrel Notes/car.md', mode: 'replace', content: '# car\n\nOil change booked for Saturday at 9.\n' })}.then((r) => r.json())`);
-void js(`${tool('write_file', { path: '~/Documents/budget.txt', mode: 'replace', content: 'rent 1250\n' })}`);
+const call = (name: string, args: object) => app.session.call(name, args);
+await call('search_memory', { query: 'when is the car due for service' });
+await call('read_file', { path: '~/Documents/Kestrel Notes/car.md' });
+await call('run_command', { command: 'ls ~/Documents' });
+await call('write_file', { path: '~/Documents/Kestrel Notes/car.md', mode: 'replace', content: '# car\n\nOil change booked for Saturday at 9.\n' });
+void call('write_file', { path: '~/Documents/budget.txt', mode: 'replace', content: 'rent 1250\n' });
 await sleep(1500);
 await js(`document.querySelector('#mem-q').value = 'when does the vehicle need maintenance'; document.querySelector('#mem-form').requestSubmit();`);
 await sleep(1500); await shot('main');

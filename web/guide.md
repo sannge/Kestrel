@@ -56,7 +56,7 @@ If a web page or a file Kestrel read could be steering it, routine steps that co
 
 ## Skills
 
-A skill is a saved how-to that Kestrel follows, like the steps for your weekly report. Say "save this as a skill called weekly-report", then later "do my weekly report". Skills live in your notes folder under `skills`, one folder each, so you can edit them yourself.
+A skill is a saved how-to that Kestrel follows, like the steps for your weekly report. Say "save this as a skill called weekly-report", then later "do my weekly report". Skills live in your notes folder under `Skills`, one folder each with a `SKILL.md`, so you can edit them yourself.
 
 ## Reminders and scheduled tasks
 
