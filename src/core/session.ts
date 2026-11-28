@@ -7,6 +7,7 @@ import type { Memory } from '../memory/store.ts';
 import type { Audit } from '../audit/log.ts';
 import type { Jobs } from './jobs.ts';
 import type { Picture } from '../tools/tool.ts';
+import type { Helper } from '../screen/helper.ts';
 
 export type KEvent =
   | { type: 'text'; text: string }
@@ -18,7 +19,7 @@ export type KEvent =
 
 export interface SessionOpts {
   home: string; cwd?: string; win?: boolean; readOnly?: string[]; own?: string | null;
-  memory: Memory; audit: Audit; jobs?: Jobs; tools?: Tool[]; approvalTimeoutMs?: number; stepTimeoutMs?: number;
+  memory: Memory; audit: Audit; jobs?: Jobs; screen?: Helper; tools?: Tool[]; approvalTimeoutMs?: number; stepTimeoutMs?: number;
 }
 export interface CallResult { ok: boolean; text: string; pictures?: Picture[] }
 export const MAX_STEPS = 25, MAX_REPEATS = 2;
@@ -79,7 +80,7 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
 
   #ctx(signal: AbortSignal): ToolCtx {
     const o = this.#o;
-    return { home: o.home, cwd: o.cwd ?? o.home, win: o.win ?? process.platform === 'win32', readOnly: o.readOnly ?? [], own: o.own ?? null, memory: o.memory, taint: this.taint, signal, jobs: o.jobs };
+    return { home: o.home, cwd: o.cwd ?? o.home, win: o.win ?? process.platform === 'win32', readOnly: o.readOnly ?? [], own: o.own ?? null, memory: o.memory, taint: this.taint, signal, jobs: o.jobs, screen: o.screen };
   }
   #end(id: string, tool: string, args: unknown, ok: boolean, text: string): CallResult {
     this.send({ type: 'tool-result', id, ok, text });

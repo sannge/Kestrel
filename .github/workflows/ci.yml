@@ -30,6 +30,15 @@ jobs:
         shell: bash
         run: for i in 1 2 3; do npm test || exit 1; done
       - run: npm run bench:memory
+      - name: Screen helper, built strictly and run (Mac)
+        if: runner.os == 'macOS' && matrix.node == '24'
+        run: KESTREL_STRICT=1 sh native/mac/build.sh && node --disable-warning=ExperimentalWarning scripts/check-helper.ts
+      - name: Screen helper, built strictly and run (Windows)
+        if: runner.os == 'Windows' && matrix.node == '24'
+        shell: pwsh
+        run: |
+          & ./native/win/build.ps1 -Strict; if ($LASTEXITCODE) { throw 'helper build failed' }
+          node --disable-warning=ExperimentalWarning scripts/check-helper.ts; if ($LASTEXITCODE) { throw 'helper check failed' }
 
   # The one-line installers, run on this commit exactly as a user would, then an update over a running copy and an uninstall.
   install:

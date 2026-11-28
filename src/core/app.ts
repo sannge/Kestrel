@@ -14,6 +14,8 @@ import { CodexBrain } from '../brains/codex.ts';
 import { McpBridge } from '../brains/mcp.ts';
 import { TOOLS } from '../tools/index.ts';
 import { ToolServers } from '../tools/servers.ts';
+import { SCREEN_TOOLS } from '../tools/screen.ts';
+import { Helper } from '../screen/helper.ts';
 import { Jobs } from './jobs.ts';
 import { notify } from './notify.ts';
 import { forgetChat, loadChat, saveChat, type Line, type SavedChat } from './chat.ts';
@@ -25,7 +27,7 @@ export class App {
   readonly dir: string; readonly home = os.homedir();
   readonly settings: Settings; memory: Memory; readonly audit: Audit; readonly bridge = new McpBridge();
   session: Session; url = '';
-  readonly servers: ToolServers; readonly jobs: Jobs;
+  readonly servers: ToolServers; readonly jobs: Jobs; readonly screen = new Helper();
   #timer?: NodeJS.Timeout; #queue: string[] = [];
   #brains = new Map<string, Brain>(); #turn: AbortController | null = null;
   history: Line[] = []; #saved: SavedChat | null; readonly #chatFile: string;
@@ -67,7 +69,7 @@ export class App {
     }
   }
   #newSession(): Session {
-    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, jobs: this.jobs, readOnly: this.settings.readOnly, tools: [...TOOLS, ...this.servers.tools] });
+    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, jobs: this.jobs, screen: this.screen, readOnly: this.settings.readOnly, tools: [...TOOLS, ...(this.screen.installed ? SCREEN_TOOLS : []), ...this.servers.tools] });
     s.on('event', (e) => this.emit(e));
     return s;
   }
@@ -137,5 +139,5 @@ export class App {
     const bad = this.servers.status.filter((s) => !s.ok);
     if (bad.length) this.emit({ type: 'status', text: `Tool server ${bad.map((s) => `${s.name}: ${s.error}`).join('; ')}` });
   }
-  close() { clearInterval(this.#timer); this.stop(); this.memory.close(); void this.servers.close(); }
+  close() { clearInterval(this.#timer); this.stop(); this.memory.close(); void this.servers.close(); this.screen.close(); }
 }

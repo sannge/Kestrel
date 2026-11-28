@@ -1,0 +1,22 @@
+// Runs the built screen helper the way Kestrel does, on a CI runner: every request must get an answer (an error
+// about a missing permission counts), and nothing may crash or hang. Taking control of the screen isn't tried.
+import { Helper } from '../src/screen/helper.ts';
+
+const h = new Helper();
+if (!h.installed) { console.error(`No helper at ${h.file}`); process.exit(1); }
+const step = async (cmd: string, args: object = {}) => {
+  try { const r = await h.call<Record<string, unknown>>(cmd, args, 20_000); console.log(`${cmd}: ok`, JSON.stringify(r, (k, v) => (k === 'image' ? `${String(v).length} chars` : v)).slice(0, 300)); return r; }
+  catch (e) { const m = (e as Error).message; if (/didn't answer|stopped/.test(m)) throw e; console.log(`${cmd}: refused (${m})`); return null; }
+};
+try {
+  await step('hello');
+  await step('front');
+  const shot = await step('look', { maxEdge: 800, controls: true });
+  if (shot && !(String(shot.image).length > 100 && Number(shot.width) > 0 && Number(shot.scale) > 0)) throw new Error('A look came back without a picture.');
+  await step('point', { x: 100, y: 100, label: 'Here', seconds: 1 });
+  await step('draw', { shapes: [{ kind: 'box', x: 50, y: 50, w: 100, h: 60, text: '' }], seconds: 1 });
+  await step('draw', { shapes: [] });
+  await step('buddy', { on: false });
+  await step('nonsense');
+  console.log('The screen helper answered everything.');
+} finally { h.close(); }

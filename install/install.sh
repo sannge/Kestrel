@@ -36,7 +36,7 @@ echo "Downloading Kestrel…"
 if [ -n "${KESTREL_ARCHIVE:-}" ]; then tar -xzf "$KESTREL_ARCHIVE" --strip-components=1 -C "$STAGE/app"
 else curl -fsSL "https://codeload.github.com/sannge/Kestrel/tar.gz/${KESTREL_REF:-main}" | tar -xzf - --strip-components=1 -C "$STAGE/app"; fi
 echo "Installing (a few minutes the first time)…"
-(cd "$STAGE/app" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && "$NODE" --disable-warning=ExperimentalWarning scripts/prune-native.ts)
+(cd "$STAGE/app" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && "$NODE" --disable-warning=ExperimentalWarning scripts/prune-native.ts && sh native/mac/build.sh)
 
 [ -n "$PKG" ] || stop_running
 rm -rf "$BUNDLE"; mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
