@@ -73,6 +73,9 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     }));
   };
 
+const NOTES = { auto: $('#mode-note').textContent, ask: 'Every step that changes, runs or sends something asks you first.', readonly: 'Kestrel reads, searches and looks, and refuses anything that would change something.', allow: 'Nothing asks. Only the hard blocks (admin rights, disks, keys, password apps) still stop a step. Every step is logged and changed files are backed up.' };
+const modeNote = () => { $('#mode-note').textContent = NOTES[form.mode.value]; };
+form.mode.onchange = modeNote;
   $('#open-settings').onclick = async () => {
     const s = getState();
     form.brain.value = s.brain; form.notesDir.value = s.settings.notesDir; form.model.value = s.settings.model ?? ''; form.anthropic.value = form.gemini.value = form.embedKey.value = '';
@@ -80,7 +83,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     form.embedKind.value = e.kind; form.embedUrl.value = e.url ?? 'http://127.0.0.1:11434/v1'; form.embedModel.value = e.model ?? 'nomic-embed-text'; form.embedDim.value = e.dim ?? 768;
     $('#embed-note').textContent = e.kind === 'builtin' && !s.builtinEmbed ? 'The built-in model is not installed yet, so basic search is used.' : `In use: ${s.embedder}`;
     form.localUrl.value = s.settings.local?.url ?? ''; form.localModel.value = s.settings.local?.model ?? ''; localShown();
-    form.talk.value = s.settings.talk ?? 'local'; form.wake.checked = !!s.settings.wake; $('#voice-set').hidden = !s.localTalk;
+    form.mode.value = s.settings.mode ?? 'auto'; modeNote(); form.talk.value = s.settings.talk ?? 'local'; form.wake.checked = !!s.settings.wake; $('#voice-set').hidden = !s.localTalk;
     embedShown(); servers(s); $('#settings-err').textContent = ''; dlg.showModal();
     const all = await api('/api/accounts', {}).catch(() => null);
     if (all) { for (const [id, r] of rows) pill(r, all[id]); $('#k-gemini').textContent = all.gemini.connected ? 'saved' : ''; }
@@ -90,9 +93,11 @@ export function settings({ $, el, api, toast, getState, refresh }) {
   $('#settings-save').onclick = async () => {
     const err = $('#settings-err'); err.textContent = '';
     try {
+      // Allow everything is opt-in: say plainly what it means each time it's turned on.
+      if (form.mode.value === 'allow' && getState().settings.mode !== 'allow' && !confirm('Allow everything means Kestrel never asks: it can delete, install, send messages and pay without you. Hard blocks still hold, changed files are backed up, every step is in the log, and Stop or Ctrl+Alt+Esc halts it. Turn it on?')) return;
       if (form.brain.value !== getState().brain) await api('/api/brain', { id: form.brain.value });
       if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
-      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed(), ...(form.brain.value === 'local' ? { local: local() } : {}), buddy: form.buddy.checked, talk: form.talk.value, wake: form.wake.checked, ...(form.openAtLogin.closest('label').hidden ? {} : { openAtLogin: form.openAtLogin.checked }) });
+      await api('/api/settings', { mode: form.mode.value, notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || null, embed: embed(), ...(form.brain.value === 'local' ? { local: local() } : {}), buddy: form.buddy.checked, talk: form.talk.value, wake: form.wake.checked, ...(form.openAtLogin.closest('label').hidden ? {} : { openAtLogin: form.openAtLogin.checked }) });
       if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
       if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
       dlg.close(); toast('Saved.'); refresh();

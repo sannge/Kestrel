@@ -5,7 +5,7 @@ import nodePath from 'node:path';
 import { createHash } from 'node:crypto';
 import { canonical } from '../safety/approvals.ts';
 
-export interface Entry { at: string; kind: string; tool?: string; args?: unknown; level?: string; reason?: string; ok?: boolean; note?: string }
+export interface Entry { at: string; kind: string; tool?: string; args?: unknown; level?: string; reason?: string; mode?: string; tier?: string; ok?: boolean; note?: string }
 const GENESIS = '0'.repeat(64);
 const SECRETISH = /key|token|secret|pass(word)?|auth|cookie|credential/i;
 const hash = (prev: string, body: string) => createHash('sha256').update(prev + '\n' + body).digest('hex');

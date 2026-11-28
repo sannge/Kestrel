@@ -12,6 +12,7 @@ import { LocalEmbedder } from '../memory/embed.ts';
 import { systemPrompt } from '../brains/brain.ts';
 import { LIVE_WS, liveSetup, mintLiveToken, pickLiveModel } from './live.ts';
 import { verify } from '../audit/log.ts';
+import { MODES } from '../safety/mode.ts';
 import { accountRoutes } from './accounts.ts';
 import { editFile } from './window.ts';
 import { openAtLogin, setOpenAtLogin } from '../config/login.ts';
@@ -88,6 +89,10 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           const local = b.local === undefined ? app.settings.local : cleanLocal(b.local);
           if (model !== app.settings.model || JSON.stringify(local) !== JSON.stringify(app.settings.local)) app.forgetBrains();
           Object.assign(app.settings, { notesDir, model, local }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {});
+          if (b.mode !== undefined && b.mode !== app.settings.mode) {
+            if (!MODES.includes(b.mode)) return send(400, { error: 'That permission mode doesn’t exist.' });
+            app.audit.write({ kind: 'mode', note: `${app.settings.mode} -> ${b.mode}` }); app.settings.mode = b.mode;
+          }
           app.talk?.rearm();
           if (typeof b.openAtLogin === 'boolean' && b.openAtLogin !== openAtLogin()) setOpenAtLogin(b.openAtLogin);
           saveSettings(app.settings, app.dir);

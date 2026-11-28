@@ -2,7 +2,7 @@
 // macOS and Windows disks ignore case, so "~/.SSH/id_rsa" is the same file as "~/.ssh/id_rsa".
 import fs from 'node:fs';
 import nodePath from 'node:path';
-import { ask, block, safe, type Verdict } from './verdict.ts';
+import { ask, block, review, safe, type Verdict } from './verdict.ts';
 
 const posix = nodePath.posix;
 export const slash = (p: unknown): string => String(p ?? '').replace(/\\/g, '/');
@@ -117,7 +117,15 @@ export function checkRead(p: string, home: string, { recursive = false, cwd }: R
 }
 
 export interface WriteOpts { exists?: boolean; own?: string | null; readOnly?: string[]; cwd?: string }
-/** New files inside home (or the temp folder) are fine; overwriting asks; protected places never. */
+/** The git working tree a path is in, if any: git can bring back what changes there. */
+export function repoRoot(dir: string): string | null {
+  for (let d = dir; ; d = nodePath.posix.dirname(d)) {
+    try { if (fs.existsSync(nodePath.join(d, '.git'))) return d; } catch { /* keep walking */ }
+    if (nodePath.posix.dirname(d) === d) return null;
+  }
+}
+
+/** New files inside home (or the temp folder) are fine; overwriting asks, or is the middle tier in a project; protected places never. */
 export function checkWrite(p: string, home: string, { exists = false, own = null, readOnly = [], cwd }: WriteOpts = {}): Verdict & { path: string } {
   const abs = resolvePath(p, home, cwd);
   if (isUnc(abs)) return { ...UNC(p), path: abs };
@@ -129,5 +137,7 @@ export function checkWrite(p: string, home: string, { exists = false, own = null
     const o = resolvePath(own, home), mine = [o, realOf(o)].map(fold);
     if ([abs, realOf(abs)].map(fold).every((a) => mine.some((d) => a === d || a.startsWith(d + '/')))) return { ...safe(), path: abs };
   }
-  return { ...(exists ? ask(`Overwrite ${relTo(abs, slash(home)) || abs}?`) : safe()), path: abs };
+    // Overwriting in a project folder is the middle tier (backed up first, and git can undo it); anywhere else it asks.
+  const name = relTo(abs, slash(home)) || abs;
+  return { ...(!exists ? safe() : repoRoot(nodePath.posix.dirname(abs)) ? review(`Overwrite ${name} (backed up first)?`) : ask(`Overwrite ${name}?`)), path: abs };
 }

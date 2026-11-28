@@ -21,7 +21,7 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 | **🔑 Your choice of brain**<br/>Your Claude or ChatGPT subscription (signed in on each provider's own page), a Claude API key, a free Gemini key, or Ollama and LM Studio on your own computer. | **👀 Sees your screen**<br/>Ask "what's this?" and it looks, points, rings and draws on the screen, and clicks or types one step at a time, asking you first. |
 | **🎙️ Talk to it**<br/>Press a key and talk: your computer's own speech, with whichever brain you chose. "Hey Kestrel" if you turn it on. Or Gemini Live. | **⌨️ Ask from anywhere**<br/>A small ask box over any app, a talk key and a show key. On a Mac, circle something to ask about just that. |
 | **🧠 Remembers your notes**<br/>Plain Markdown, indexed in SQLite by words and by meaning, with a small model that runs on your computer. Your `AGENTS.md` and skills shape every chat. | **🧩 Your own tools**<br/>Add MCP servers in `mcp.json`, keep how-tos as skills, and set reminders and scheduled tasks. All of it goes through the same door. |
-| **🛡️ One safety door**<br/>Every tool call is checked. Safe steps run, risky ones ask you once, dangerous ones never run. Once your files are in the chat, sending anything out asks first; once web text is in, every action asks first. | **🖥️ A real desktop app**<br/>A .dmg or .exe download, or a one-line install. It waits in the menu bar or notification area, can open when you log in, and runs one copy. |
+| **🛡️ One safety door**<br/>Every tool call is checked. In **Auto** (the default), routine steps just happen and only destructive or risky ones ask; the worst never run. Changed files are backed up, and every step is logged. | **🖥️ A real desktop app**<br/>A .dmg or .exe download, or a one-line install. It waits in the menu bar or notification area, can open when you log in, and runs one copy. |
 
 ## Install
 
@@ -93,12 +93,13 @@ Kestrel never sees your passwords or sign-in tokens: each provider's own program
 | Talk | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> |
 | Ask box | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> |
 | Show the window | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>S</kbd> |
+| Stop what Kestrel is doing | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Esc</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Esc</kbd> |
 | Circle to ask | hold <kbd>⌃</kbd> <kbd>⌘</kbd> and drag | |
 
 - **The ask box** floats over whatever you're using and the answer streams into it. It never becomes the front app and never shows in screen pictures, so "what's this?" is about the app beneath it.
-- **Looking** takes one picture of the screen the pointer is on, and asks you first every time. Password apps are never looked at.
+- **Looking** takes one picture of the screen the pointer is on. Password apps are never looked at.
 - **Pointing and drawing** (a pointer, rings, boxes, arrows, labels) only mark your own screen, so they don't ask. They never show in screen pictures either.
-- **Clicking and typing** ask you first, one step at a time, naming what they'll touch. Terminals, System Settings, security prompts, password apps and Kestrel's own window are never touched, and if a different window comes to the front the step stops.
+- **Clicking and typing** are done one step at a time, naming what they touch. In Auto, a click on a Send, Submit, Pay or Delete-type control, or a key like Enter, asks first. Terminals, System Settings, security prompts, password apps and Kestrel's own window are never touched, and if a different window comes to the front the step stops.
 - **The buddy**, a small dot by your pointer, shows what Kestrel is doing. Turn it off in Settings.
 - **Permissions on a Mac**: Settings shows whether Screen Recording and Accessibility are on, and its **Allow** buttons ask macOS for them. Windows needs none.
 
@@ -123,9 +124,9 @@ Kestrel Notes/
 }
 ```
 
-Each of their tools asks before it runs unless you list it under `allow`, and what it sends back is treated like web text. A value written `keychain:NAME` comes from your system keychain, so keys never sit in the file. Settings lists each server and whether it connected.
+In Auto, their tools whose names only read (get, list, search) run, tools that send, post, pay or delete ask, and the rest are routine; in Ask every time each one asks unless you list it under `allow`, and what it sends back is treated like web text. A value written `keychain:NAME` comes from your system keychain, so keys never sit in the file. Settings lists each server and whether it connected.
 
-**Reminders and scheduled tasks**: ask "remind me at 5 to call Sam" or "every weekday at 9, sum up my inbox note". A reminder just tells you. A task runs Kestrel on its own, so setting one asks first, and while it runs any step that would need your yes is refused.
+**Reminders and scheduled tasks**: ask "remind me at 5 to call Sam" or "every weekday at 9, sum up my inbox note". A reminder just tells you. A task runs Kestrel on its own; while it runs, any step that would need your yes is refused, and so is any routine step Auto would otherwise run.
 
 ## How memory works
 
@@ -149,6 +150,27 @@ Changing the model rebuilds the index from your notes automatically.
 | Kestrel, basic | 82% | 38% |
 | **Kestrel, built-in model** | **96%** | **88%** |
 
+## How much it asks
+
+Pick a mode in **Settings > Permissions**. It counts from the next step.
+
+| Mode | What happens |
+|---|---|
+| **Auto** (default) | Safe and routine steps just happen. Destructive or risky ones ask you first. |
+| **Ask every time** | Every step that changes, runs or sends something asks. |
+| **Read only** | Kestrel reads, searches and looks, and refuses anything that would change something. |
+| **Allow everything** | Nothing asks. Off until you turn it on, with a warning, and the window shows a badge while it's on. |
+
+In Auto, the steps fall into three tiers:
+
+- **Just happen:** reading, searching, looking at the screen, pointing and drawing, memory, opening files and apps, edits in your notes and in project folders (a folder under git), plain clicks and typing, running scripts and builds, commits and normal pushes, plain downloads, saving skills and scheduled tasks, and tool-server tools whose names only read.
+- **Ask first:** deleting, overwriting files outside your notes and projects, installing or removing software (`npm install`, `npx`, `brew`, `pip`), force-pushing or throwing away git work, changing permissions or system settings, stopping programs, ssh and uploads, removing a skill, sending messages, posting, paying or deleting through a tool server, and Send, Submit, Pay or Delete on the screen.
+- **Never run, in any mode:** admin rights, disks, keychains, startup and background jobs, password apps, your keys, and Kestrel's own files.
+
+Between the first two, a classifier decides and writes its reason to the log. Text from a web page or a file in the chat makes a routine step that could act on it (a command, a write, a skill) ask instead. Sending data out asks only when it looks like a leak: a lot of text going out while your files are in the chat, or your files and outside text in the chat together. Anything that looks like a key or card number never goes out. Scheduled tasks never auto-run a routine step.
+
+Before Kestrel overwrites a file, it keeps the old copy in its own folder for a month (`backups/`), where no tool can change it. Every step, and every mode change, goes in the hash-chained log. **Stop** in the window, or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Esc</kbd>, halts it in every mode.
+
 ## What every step goes through
 
 ```mermaid
@@ -163,7 +185,7 @@ flowchart LR
   brain --> api[Claude API]
   brain --> gem[Gemini]
   brain --> local[Ollama · LM Studio]
-  claude & gpt & api & gem & local & live -->|every tool call| door[[Session door<br/>validate · policy · taint · ask · timeout]]
+  claude & gpt & api & gem & local & live -->|every tool call| door[[Session door<br/>validate · policy · mode · ask · timeout]]
   door -->|safe / your yes| tools[files · shell · web · memory · screen · your MCP servers]
   door -->|refused| no[blocked with a reason]
   door --> audit[(hash-chained<br/>audit log)]
@@ -171,8 +193,8 @@ flowchart LR
   mem --- emb[bge-small<br/>on your computer]
 ```
 
-- **The policy.** Every file, shell, web and memory step is checked in `src/safety`: SAFE runs, ASK waits for your click, BLOCK never runs. Letter case, trailing dots, wildcards, links, nested shells and Windows `cmd` syntax are all followed.
-- **Taint tracking.** Once your files or notes are in the chat, anything that sends data out asks first. Once web text is in the chat, every action asks first. That stops data leaks and prompt injection at the step where they would do harm.
+- **The policy.** Every file, shell, web and memory step is checked in `src/safety`: SAFE runs, REVIEW is the routine middle tier the mode decides, ASK waits for your click, BLOCK never runs. Letter case, trailing dots, wildcards, links, nested shells and Windows `cmd` syntax are all followed.
+- **Taint tracking.** Kestrel tracks when your files or outside text are in the chat. In Auto, that raises only the risky steps (a likely leak, or a routine step outside text could be steering) to asking. Ask every time keeps the strict rule: with outside text in the chat, every action asks.
 - **Approvals bound to the exact step.** A yes covers that tool with those arguments, once, for five minutes. No keyboard shortcut approves anything, so pasted text can't click yes for you.
 - **One door for every brain.** Claude's and ChatGPT's own tools are switched off; they can only use Kestrel's, so switching brains never changes what's allowed.
 - **Secrets stay out.** Commands run without your keys in their environment, keys can't be saved into notes, and the AI sign-ins and Kestrel's own app folder can't be read or changed by a tool.

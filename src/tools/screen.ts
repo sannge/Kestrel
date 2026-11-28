@@ -1,8 +1,8 @@
-// Seeing and using the screen, through the native helper. Looking asks (the screen can show anything). Pointing and
-// drawing only mark the user's own screen, so they don't. Every click, key and typed word asks, one step at a time,
-// names what it touches, and never reaches the apps below. After a step, Kestrel looks again to see what happened.
+// Seeing and using the screen, through the native helper. Looking, clicking and typing are middle-tier steps (the mode
+// decides); a step that sends, submits, pays or deletes always asks. Pointing and drawing only mark the user's own
+// screen. Each step names what it touches and never reaches the apps below. After a step, Kestrel looks again.
 import { z } from 'zod';
-import { ask, block, safe, type Verdict } from '../safety/index.ts';
+import { ask, block, DANGER, review, safe, type Verdict } from '../safety/index.ts';
 import type { Control, Helper, Look, Shot } from '../screen/helper.ts';
 import { LOOKS_SECRET } from './memory.ts';
 import { defineTool, type ToolCtx, type ToolOut } from './tool.ts';
@@ -58,7 +58,7 @@ export const lookAtScreen = defineTool({
     if (!ctx.screen) return block("Screen control isn't available here.");
     const app = await ctx.screen.call<{ name: string; id: string; title: string }>('front', {}, 5000).catch(() => null);
     if (app && hit(PASSWORD_APPS, app)) return block(`${app.name} is in front: Kestrel doesn't look at password apps.`);
-    return ask(`Take a picture of your screen${app ? ` (${app.name} is in front)` : ''} for Kestrel to look at?`);
+    return review(`Take a picture of your screen${app ? ` (${app.name} is in front)` : ''} for Kestrel to look at?`);
   },
   run: ({ controls }, ctx) => look(ctx, controls),
 });
@@ -104,26 +104,26 @@ function plan(a: z.infer<typeof actArgs>, ctx: ToolCtx): Verdict {
   let t: ReturnType<typeof target> | null = null;
   if (a.element !== undefined || a.x !== undefined || !['type', 'key', 'scroll'].includes(a.action)) { try { t = target(l, a); } catch (e) { return block((e as Error).message); } }
   const what = t?.control ? `${quote(t.control.label)} (${t.control.role})` : t ? `the spot at ${a.x},${a.y}` : '';
-  const app = ` in ${l.app.name}`;
+  const app = ` in ${l.app.name}`, risky = DANGER.test(t?.control?.label ?? ''), tier = (s: string, r = risky) => (r ? ask(s) : review(s));
   if (a.action === 'type' || a.action === 'fill') {
     if (!a.text) return block('Say what text to type.');
     if (t?.control?.secure) return block("That's a password box: typing passwords is yours to do.");
     if (LOOKS_SECRET.test(a.text)) return block('That text looks like a password, key or card number, so Kestrel won\'t type it.');
-    return ask(a.action === 'fill' ? `Put ${quote(a.text)} in ${what || 'the box'}${app}?` : `Type ${quote(a.text)}${what ? ` into ${what}` : ''}${app}?`);
+    return tier(a.action === 'fill' ? `Put ${quote(a.text)} in ${what || 'the box'}${app}?` : `Type ${quote(a.text)}${what ? ` into ${what}` : ''}${app}?`, risky || /\n/.test(a.text));
   }
-  if (a.action === 'key') return a.keys && KEYS.test(a.keys) ? ask(`Press ${a.keys}${app}?`) : block('Give keys such as cmd+c, ctrl+shift+t or enter.');
-  if (a.action === 'scroll') return a.dx || a.dy ? ask(`Scroll ${a.dy > 0 ? 'down' : a.dy < 0 ? 'up' : a.dx > 0 ? 'right' : 'left'}${what ? ` over ${what}` : ''}${app}?`) : block('Say how far to scroll (dy, dx).');
-  return ask(`${{ click: 'Click', double_click: 'Double-click', right_click: 'Right-click' }[a.action as 'click']} ${what}${app}?`);
+  if (a.action === 'key') return a.keys && KEYS.test(a.keys) ? tier(`Press ${a.keys}${app}?`, /enter|return|delete|backspace/i.test(a.keys)) : block('Give keys such as cmd+c, ctrl+shift+t or enter.');
+  if (a.action === 'scroll') return a.dx || a.dy ? review(`Scroll ${a.dy > 0 ? 'down' : a.dy < 0 ? 'up' : a.dx > 0 ? 'right' : 'left'}${what ? ` over ${what}` : ''}${app}?`) : block('Say how far to scroll (dy, dx).');
+  return tier(`${{ click: 'Click', double_click: 'Double-click', right_click: 'Right-click' }[a.action as 'click']} ${what}${app}?`);
 }
 
 export const useScreen = defineTool({
-  name: 'use_screen', effect: 'exec',
-  description: 'Do one step in the front app, like a person would: click, double_click or right_click a numbered control (element) or a spot (x, y in the last picture); type text; fill a box; press keys; or scroll. Each step asks the user. Afterwards you get a new look.',
+  name: 'use_screen', effect: 'exec', watched: true,
+  description: 'Do one step in the front app, like a person would: click, double_click or right_click a numbered control (element) or a spot (x, y in the last picture); type text; fill a box; press keys; or scroll. Sending, submitting, paying and deleting ask the user. Afterwards you get a new look.',
   schema: actArgs,
   check: (a, ctx) => (ctx.screen ? plan(a, ctx) : block("Screen control isn't available here.")),
   async run(a, ctx) {
     const l = fresh(ctx);
-    if (!l || plan(a, ctx).level !== 'ask') throw new Error('The screen changed before this step could run; look again.');
+    if (!l || plan(a, ctx).level === 'block') throw new Error('The screen changed before this step could run; look again.');
     const t = a.element !== undefined || a.x !== undefined ? target(l, a) : null;
     // The helper checks again, at the moment it acts, that the same app is still in front and isn't one it must not touch.
     await helper(ctx).call('act', { action: a.action, x: t?.at[0], y: t?.at[1], ref: t?.control?.ref, text: a.text, keys: a.keys, dx: a.dx, dy: a.dy, pid: l.app.pid, deny: NEVER_TOUCH }, 15_000);

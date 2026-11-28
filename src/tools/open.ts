@@ -1,7 +1,7 @@
 // open: a web page, document, folder or app, the way double-clicking it would. Never installers or scripts (checkOpen).
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
-import { ask, checkOpen, resolvePath, worst } from '../safety/index.ts';
+import { checkOpen, review, resolvePath, worst } from '../safety/index.ts';
 import { defineTool } from './tool.ts';
 
 const isWeb = (t: string) => /^https?:/i.test(t);
@@ -21,8 +21,8 @@ function launch(target: string): Promise<void> {
 export const openThing = defineTool({
   name: 'open', effect: 'exec', description: 'Open a web page in the browser, or a document, folder or app (by name, like "Calendar") on this computer.',
   schema: z.object({ target: z.string().min(1).max(2000).refine((t) => !isName(t) || /^[\w .+-]{1,60}$/.test(t), 'an app name is letters, digits and spaces') }),
-  // It starts a program on the desktop, so it asks every time (and checkOpen refuses installers and scripts outright).
-  check: ({ target }, ctx) => worst(checkOpen(target, ctx.home), ask(isWeb(target) ? `Open ${target} in your browser?` : `Open ${target}?`)),
+  // It starts a program on the desktop: a middle-tier step (checkOpen refuses installers and scripts outright).
+  check: ({ target }, ctx) => worst(checkOpen(target, ctx.home), review(isWeb(target) ? `Open ${target} in your browser?` : `Open ${target}?`)),
   async run({ target }, ctx) {
     await launch(isWeb(target) || isName(target) || /^(mailto|ms-settings):/i.test(target) ? target : resolvePath(target, ctx.home));
     return `Opened ${target}.`;

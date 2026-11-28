@@ -7,10 +7,12 @@ import type { Helper } from '../screen/helper.ts';
 
 export interface ToolCtx {
   home: string; cwd: string; win: boolean; readOnly: string[]; own: string | null;
-  memory: Memory; taint: Taint; signal: AbortSignal; jobs?: Jobs; screen?: Helper;
+  memory: Memory; taint: Taint; signal: AbortSignal; backups?: string; jobs?: Jobs; screen?: Helper;
 }
 export interface Tool<S extends z.ZodObject = z.ZodObject> {
   name: string; description: string; schema: S; effect: Effect;
+  /** The user sees the step happen on their screen as it runs (clicks, typing), so outside text alone doesn't make it ask. */
+  watched?: boolean;
   check(args: z.infer<S>, ctx: ToolCtx): Verdict | Promise<Verdict>;
   run(args: z.infer<S>, ctx: ToolCtx): Promise<string | ToolOut>;
 }

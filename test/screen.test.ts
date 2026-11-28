@@ -14,13 +14,14 @@ import { App } from '../src/core/app.ts';
 import { startServer } from '../src/server/http.ts';
 import { speakable } from '../src/core/talk.ts';
 import type { Brain } from '../src/brains/brain.ts';
+import type { Mode } from '../src/safety/index.ts';
 
-function setup(t: { after: (f: () => void) => void }, front = 'Mail') {
+function setup(t: { after: (f: () => void) => void }, front = 'Mail', mode?: Mode) {
   const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-screen-'))), logFile = nodePath.join(home, 'steps.jsonl');
   Object.assign(process.env, { FAKE_FRONT: front, FAKE_HELPER_LOG: logFile });
   const screen = new Helper(process.execPath, ['--disable-warning=ExperimentalWarning', nodePath.resolve('test/fixtures/fake-helper.ts')]);
   const memory = new Memory({ dbFile: nodePath.join(home, '.k', 'm.db'), notesDir: nodePath.join(home, 'Notes'), embedder: new HashEmbedder(64) });
-  const s = new Session({ home, memory, screen, audit: new Audit(nodePath.join(home, '.k', 'a.jsonl')), approvalTimeoutMs: 300, tools: SCREEN_TOOLS }), asked: string[] = [];
+  const s = new Session({ home, memory, screen, audit: new Audit(nodePath.join(home, '.k', 'a.jsonl')), approvalTimeoutMs: 300, tools: SCREEN_TOOLS, ...(mode ? { mode: () => mode } : {}) }), asked: string[] = [];
   s.on('event', (e: KEvent) => { if (e.type === 'approval') { asked.push(e.request.reason); s.approvals.answer(e.request.id, e.request.key, true); } });
   // The fake writes while the test reads, so a line still being written is skipped, not parsed.
   const steps = () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
@@ -53,6 +54,19 @@ test('a click asks with what it touches, lands on the screen spot, and comes bac
   assert.match(r.text, /^Done\.\n<untrusted/); assert.equal(r.pictures?.length, 1);
   await s.call('use_screen', { action: 'click', x: 250, y: 125 });
   assert.deepEqual([steps()[1].x, steps()[1].y], [600, 250], 'picture pixels map back through the scale and the screen origin');
+});
+
+test('in Auto, looking, plain clicks, typing and scrolling just happen; Send and the Enter key still ask', async (t) => {
+  const { s, asked, steps } = setup(t, 'Mail', 'auto');
+  await s.call('look_at_screen', {});
+  assert.equal((await s.call('use_screen', { action: 'click', x: 50, y: 50 })).ok, true);
+  assert.equal((await s.call('use_screen', { action: 'type', text: 'hello' })).ok, true);
+  assert.equal((await s.call('use_screen', { action: 'scroll', dy: 3 })).ok, true);
+  assert.deepEqual(asked, [], 'nothing asked, though the screen text is in the chat');
+  await s.call('look_at_screen', {});
+  assert.equal((await s.call('use_screen', { action: 'click', element: 1 })).ok, true); assert.equal(asked[0], 'Click "Send" (button) in Mail?');
+  await s.call('use_screen', { action: 'key', keys: 'cmd+enter' }); assert.equal(asked[1], 'Press cmd+enter in Mail?');
+  assert.equal(steps().filter((m) => m.action).length, 5);
 });
 
 test('password boxes, secret-looking text, bad keys and spots off the picture are refused without asking', async (t) => {

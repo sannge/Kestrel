@@ -111,6 +111,7 @@ async function refresh() {
   state = await api('/api/state');
   if (!restored) await restore();
   $('#brain-label').textContent = state.brains.find((b) => b.id === state.brain)?.label ?? '';
+  $('#mode-badge').hidden = state.settings.mode !== 'allow'; // never asking should never be invisible
   shield(); busy(state.running);
   for (const r of state.approvals) if (!document.getElementById(`ask-${r.id}`)) approval(r); // a reload keeps what waits for you
   $('#audit').textContent = state.audit.ok ? `Audit log: ${state.audit.lines} entries, unbroken` : `Audit log was changed at entry ${state.audit.brokenAt}`;

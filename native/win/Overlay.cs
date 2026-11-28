@@ -1,7 +1,7 @@
 // Kestrel on top of the screen: one see-through, click-through window over every monitor that Windows keeps out of
 // screen captures. It holds the buddy (a dot that follows the pointer, with what Kestrel is doing), the pointer
 // Kestrel moves to show where something is, and the boxes, circles, arrows and labels it draws. It also owns the
-// keys: Ctrl+Alt with Space to talk, K for the ask box and S to show the window. Positions are screen pixels, the same as the pictures' coordinates.
+// keys: Ctrl+Alt with Space to talk, K for the ask box, S to show the window and Escape to stop. Positions are screen pixels, the same as the pictures' coordinates.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -29,11 +29,11 @@ class Overlay : Form {
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
     Native.SetWindowDisplayAffinity(Handle, 0x11); // never in screen pictures
-    foreach (int[] k in new[] { new[] { 1, 0x20 }, new[] { 2, 0x4B }, new[] { 3, 0x53 } }) Native.RegisterHotKey(Handle, k[0], 0x1 | 0x2 | 0x4000, (uint)k[1]); // Ctrl+Alt with Space (talk), K (ask), S (show); no repeats
+    foreach (int[] k in new[] { new[] { 1, 0x20 }, new[] { 2, 0x4B }, new[] { 3, 0x53 }, new[] { 4, 0x1B } }) Native.RegisterHotKey(Handle, k[0], 0x1 | 0x2 | 0x4000, (uint)k[1]); // Ctrl+Alt with Space (talk), K (ask), S (show), Esc (stop); no repeats
     // Kestrel by the clock, so it keeps running (reminders, the talk key) after its window is closed.
     string ico = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\..\assets\kestrel.ico"), dash = "-";
     tray = new NotifyIcon { Text = "Kestrel", Icon = System.IO.File.Exists(ico) ? new Icon(ico) : SystemIcons.Application, ContextMenuStrip = new ContextMenuStrip() };
-    foreach (string[] p in new[] { new[] { "Open Kestrel (Ctrl+Alt+S)", "open" }, new[] { "Talk (Ctrl+Alt+Space)", "talk" }, new[] { "Ask (Ctrl+Alt+K)", "ask-box" }, new[] { dash, "" }, new[] { "Quit Kestrel", "quit" } }) {
+    foreach (string[] p in new[] { new[] { "Open Kestrel (Ctrl+Alt+S)", "open" }, new[] { "Talk (Ctrl+Alt+Space)", "talk" }, new[] { "Ask (Ctrl+Alt+K)", "ask-box" }, new[] { "Stop (Ctrl+Alt+Esc)", "stop" }, new[] { dash, "" }, new[] { "Quit Kestrel", "quit" } }) {
       string ev = p[1];
       if (p[0] == dash) tray.ContextMenuStrip.Items.Add(new ToolStripSeparator()); else tray.ContextMenuStrip.Items.Add(p[0], null, delegate { if (ev == "ask-box") Box.Toggle(); else Event(ev); });
     }
@@ -42,7 +42,7 @@ class Overlay : Form {
   static void Event(string e) { Program.Send(new Dictionary<string, object> { { "event", e } }); }
   protected override void OnFormClosed(FormClosedEventArgs e) { if (tray != null) tray.Dispose(); base.OnFormClosed(e); } // no ghost icon left behind
   protected override void WndProc(ref Message m) {
-    if (m.Msg == 0x0312) { int id = m.WParam.ToInt32(); if (id == 2) Box.Toggle(); else Event(id == 3 ? "open" : "talk"); }
+    if (m.Msg == 0x0312) { int id = m.WParam.ToInt32(); if (id == 2) Box.Toggle(); else Event(id == 3 ? "open" : id == 4 ? "stop" : "talk"); }
     base.WndProc(ref m);
   }
   internal void Ui(Action a) { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); }

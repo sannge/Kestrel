@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
+import { MODES, type Mode } from '../safety/mode.ts';
 
 export function dataDir(env = process.env, platform = process.platform, home = os.homedir()): string {
   if (env.KESTREL_HOME) return env.KESTREL_HOME;
@@ -12,8 +13,8 @@ export function dataDir(env = process.env, platform = process.platform, home = o
 
 /** builtin: a small model that runs inside Kestrel; endpoint: any OpenAI-compatible server (Ollama, LM Studio); basic: offline word hashing. */
 export interface EmbedSettings { kind: 'builtin' | 'endpoint' | 'basic'; url?: string; model?: string; dim?: number }
-export interface Settings { brain: 'claude' | 'chatgpt' | 'api' | 'local' | 'gemini'; local?: { url: string; model: string }; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean; embed: EmbedSettings; buddy: boolean; talk: 'local' | 'live'; wake: boolean }
-const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodePath.join(home, 'Documents', 'Kestrel Notes'), readOnly: [], port: 4317, voice: true, embed: { kind: 'builtin' }, buddy: true, talk: 'local', wake: false });
+export interface Settings { brain: 'claude' | 'chatgpt' | 'api' | 'local' | 'gemini'; local?: { url: string; model: string }; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean; embed: EmbedSettings; buddy: boolean; talk: 'local' | 'live'; wake: boolean; mode: Mode }
+const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodePath.join(home, 'Documents', 'Kestrel Notes'), readOnly: [], port: 4317, voice: true, embed: { kind: 'builtin' }, buddy: true, talk: 'local', wake: false, mode: 'auto' });
 
 export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
   const file = nodePath.join(dir, 'settings.json');
@@ -21,7 +22,7 @@ export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
   let s: Partial<Settings> = {};
   try { s = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>; } catch { /* missing or damaged: defaults */ }
   const merged = { ...d, ...s };
-  return { ...merged, brain: ['claude', 'chatgpt', 'api', 'local', 'gemini'].includes(merged.brain) ? merged.brain : d.brain, notesDir: typeof merged.notesDir === 'string' && nodePath.isAbsolute(merged.notesDir) ? merged.notesDir : d.notesDir };
+  return { ...merged, brain: ['claude', 'chatgpt', 'api', 'local', 'gemini'].includes(merged.brain) ? merged.brain : d.brain, mode: MODES.includes(merged.mode) ? merged.mode : d.mode, notesDir: typeof merged.notesDir === 'string' && nodePath.isAbsolute(merged.notesDir) ? merged.notesDir : d.notesDir };
 }
 export function saveSettings(s: Settings, dir = dataDir()): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

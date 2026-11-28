@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import nodePath from 'node:path';
 import { z } from 'zod';
-import { ask, block, safe } from '../safety/index.ts';
+import { ask, block, review, safe } from '../safety/index.ts';
 import { LOOKS_SECRET } from './memory.ts';
 import { clip, defineTool } from './tool.ts';
 
@@ -38,9 +38,9 @@ export const useSkill = defineTool({
 
 export const saveSkill = defineTool({
   name: 'save_skill', effect: 'write',
-  description: 'Save a skill: a short how-to that later chats will follow, such as the steps for a weekly report. Asks the user first.',
+  description: 'Save a skill: a short how-to that later chats will follow, such as the steps for a weekly report.',
   schema: z.object({ name: slug, description: z.string().min(3).max(300), steps: z.string().min(3).max(20_000) }),
-  check: ({ name, description, steps }) => LOOKS_SECRET.test(description + steps) ? block('That skill holds what looks like a password, key or card number.') : ask(`Saves a skill called ${name} that later chats will follow: ${description}`),
+  check: ({ name, description, steps }) => LOOKS_SECRET.test(description + steps) ? block('That skill holds what looks like a password, key or card number.') : review(`Saves a skill called ${name} that later chats will follow: ${description}`),
   async run({ name, description, steps }, ctx) {
     await fs.promises.mkdir(dir(ctx.memory.notes, name), { recursive: true });
     await fs.promises.writeFile(file(ctx.memory.notes, name), `---\nname: ${name}\ndescription: ${description.replace(/\s+/g, ' ')}\n---\n\n${steps.trim()}\n`);

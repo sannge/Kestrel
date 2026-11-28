@@ -73,7 +73,7 @@ export class App {
   }
   #newSession(): Session {
     // The notes' _raw folder is source material, kept as it came: always read-only, whatever Settings say.
-    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, jobs: this.jobs, screen: this.screen, readOnly: [...this.settings.readOnly, nodePath.join(this.settings.notesDir, '_raw')], tools: [...TOOLS, ...(this.screen.installed ? SCREEN_TOOLS : []), ...this.servers.tools] });
+    const s = new Session({ home: this.home, mode: () => this.settings.mode, backups: nodePath.join(this.dir, 'backups'), memory: this.memory, audit: this.audit, jobs: this.jobs, screen: this.screen, readOnly: [...this.settings.readOnly, nodePath.join(this.settings.notesDir, '_raw')], tools: [...TOOLS, ...(this.screen.installed ? SCREEN_TOOLS : []), ...this.servers.tools] });
     s.on('event', (e) => this.emit(e));
     return s;
   }
@@ -152,6 +152,7 @@ export class App {
     const talk = (this.talk = new Talk(this));
     // The talk key: Kestrel listens itself, or (with Gemini Live chosen) the window starts voice mode.
     this.screen.on('talk', () => (this.settings.talk === 'live' ? this.emit({ type: 'talk' }) : void talk.toggle()));
+    this.screen.on('stop', () => this.stop()); // Ctrl+Option+Esc halts the turn, whatever the mode
     startBox(this);
     this.screenAccess = await this.screen.start().catch((e: Error) => { console.error('[kestrel] screen helper:', e.message); return null; });
     talk.rearm();

@@ -8,7 +8,7 @@ import AppKit
     guard item == nil else { return }
     let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength), menu = NSMenu()
     if let img = NSImage(systemSymbolName: "bird", accessibilityDescription: "Kestrel") { img.isTemplate = true; i.button?.image = img } else { i.button?.title = "K" }
-    for (title, event) in [("Open Kestrel (⌃⌥S)", "open"), ("Talk (⌃⌥Space)", "talk"), ("Ask (⌃⌥K)", "ask-box"), ("-", ""), ("Quit Kestrel", "quit")] {
+    for (title, event) in [("Open Kestrel (⌃⌥S)", "open"), ("Talk (⌃⌥Space)", "talk"), ("Ask (⌃⌥K)", "ask-box"), ("Stop (⌃⌥Esc)", "stop"), ("-", ""), ("Quit Kestrel", "quit")] {
       if title == "-" { menu.addItem(.separator()); continue }
       let m = NSMenuItem(title: title, action: #selector(fire(_:)), keyEquivalent: ""); m.target = self; m.representedObject = event; menu.addItem(m)
     }

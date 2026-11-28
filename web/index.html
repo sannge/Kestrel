@@ -49,7 +49,7 @@
   </section>
 
   <aside class="rail right" aria-labelledby="steps-title">
-    <h2 id="steps-title">Steps <span class="muted small" id="brain-label"></span></h2>
+    <h2 id="steps-title">Steps <span class="muted small" id="brain-label"></span> <span class="tag" id="mode-badge" hidden>Allow everything</span></h2>
     <ol id="activity" class="activity"></ol>
   </aside>
 </main>
@@ -71,6 +71,13 @@
         <label>Model <span class="muted">blank for the default</span><input name="model" autocomplete="off" placeholder="claude-opus-5-5"></label>
         <label>Anthropic API key <span class="tag" id="k-anthropic"></span><input name="anthropic" type="password" autocomplete="off" placeholder="Only for the API choice"></label>
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>Permissions</legend>
+      <label>When Kestrel acts
+        <select name="mode"><option value="auto">Auto: asks only before risky steps</option><option value="ask">Ask every time</option><option value="readonly">Read only: looks, never changes</option><option value="allow">Allow everything: never asks</option></select>
+      </label>
+      <p class="small muted" id="mode-note">Reads, looks, notes and edits in your projects just happen (changed files are backed up first). Deleting, installing, sending messages, paying, system settings and anything that could leak your data ask first.</p>
     </fieldset>
     <fieldset>
       <legend>Connections</legend>

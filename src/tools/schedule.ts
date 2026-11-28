@@ -1,7 +1,7 @@
 // Reminders and scheduled tasks. A reminder only tells the user something later. A task runs Kestrel on its own,
 // so it asks first, and when it runs nobody is there: any step that needs a yes is refused (see Session.unattended).
 import { z } from 'zod';
-import { ask, block, safe } from '../safety/index.ts';
+import { block, review, safe } from '../safety/index.ts';
 import { parseWhen } from '../core/jobs.ts';
 import { defineTool, type ToolCtx } from './tool.ts';
 
@@ -19,9 +19,9 @@ export const remindMe = defineTool({
 
 export const scheduleTask = defineTool({
   name: 'schedule_task', effect: 'write',
-  description: 'Have Kestrel do a task on its own at a time (once, or every day, weekday or week), such as a morning brief. Asks the user first. When it runs, steps that need a yes will not run.',
+  description: 'Have Kestrel do a task on its own at a time (once, or every day, weekday or week), such as a morning brief. When it runs, steps that need a yes will not run.',
   schema: z.object({ task: z.string().min(5).max(2000), at: when, every }),
-  check: ({ task, at, every: e }, ctx) => !ctx.jobs ? block('Scheduled tasks are not available here.') : ask(`${e ? `Every ${e} from` : 'At'} ${readable(at)}, Kestrel will do this on its own: "${task}". Steps that need your yes won't run then.`),
+  check: ({ task, at, every: e }, ctx) => !ctx.jobs ? block('Scheduled tasks are not available here.') : review(`${e ? `Every ${e} from` : 'At'} ${readable(at)}, Kestrel will do this on its own: "${task}". Steps that need your yes won't run then.`),
   async run({ task, at, every: e }, ctx) { return `Scheduled ${jobs(ctx).describe(jobs(ctx).add('task', task, at, e))}.`; },
 });
 
