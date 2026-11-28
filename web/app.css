@@ -129,7 +129,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .sheet fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: var(--s4) 0 0; display: grid; gap: var(--s3); }
 .sheet legend { float: left; width: 100%; padding: 0; margin-bottom: var(--s1); font: 650 19px var(--display); }
 .sheet fieldset > p { margin: 0; }
-.sheet label { display: grid; gap: var(--s1); font-size: 12px; font-weight: 600; }
+.sheet label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); font-size: 12px; font-weight: 600; }
+.sheet label > input, .sheet label > select { flex-basis: 100%; }
 .sheet label .muted { font-weight: 400; }
 .sheet input, .sheet select { width: 100%; font-size: 15px; font-weight: 400; }
 .sheet menu { display: flex; justify-content: flex-end; gap: var(--s2); padding: var(--s4) 0 0; margin: 0; border-top: 1px solid var(--line); }

@@ -2,6 +2,11 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Rebuild from main and replace this release's files (e.g. V0.2.0)
+        required: false
 permissions:
   contents: read
 jobs:
@@ -128,7 +133,7 @@ jobs:
           path: dist/*
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.release != '' && github.ref == 'refs/heads/main')
     needs: [test, install, package]
     runs-on: ubuntu-latest
     permissions:
@@ -142,11 +147,12 @@ jobs:
       - name: Publish the release with checksums
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release || github.ref_name }}
         run: |
           (cd dist && sha256sum * > SHA256SUMS.txt)
           # A release made on GitHub's site creates the tag, so attach to it; otherwise make one.
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Kestrel ${GITHUB_REF_NAME#v}" --notes "Download Kestrel-mac-arm64.dmg (Apple silicon) or Kestrel-Setup.exe (Windows). Neither needs Node.js. They aren't code-signed yet, so the first open asks you to confirm: see Install in the README."; fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Kestrel ${TAG#[vV]}" --notes "Download Kestrel-mac-arm64.dmg (Apple silicon) or Kestrel-Setup.exe (Windows). Neither needs Node.js. They aren't code-signed yet, so the first open asks you to confirm: see Install in the README."; fi
 
   # The built-in embedding model: print its pins (for src/memory/embed.ts) and measure it on the memory benchmark.
   model:
