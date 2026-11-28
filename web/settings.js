@@ -5,7 +5,7 @@ const ACCOUNTS = [{ id: 'claude', name: 'Claude subscription' }, { id: 'chatgpt'
 export function settings({ $, el, api, toast, getState, refresh }) {
   const dlg = $('#settings'), form = $('#settings-form'), rows = new Map();
   const button = (text, act, cls = 'ghost') => Object.assign(el('button', cls, text), { type: 'button', onclick: () => act() });
-  const pill = (r, { connected, detail }) => { r.status.className = `pill ${connected ? 'ok' : 'warn'}`; r.status.textContent = detail; };
+  const pill = (r, { connected, detail }) => { r.status.className = `pill ${connected ? 'ok' : 'warn'}`; r.status.textContent = detail; r.signin.hidden = connected; r.signout.hidden = !connected; };
   const test = async (id, out) => {
     out.textContent = 'Testing… this can take up to a minute.';
     const r = await api('/api/accounts/test', { id }).catch((e) => ({ ok: false, text: e.message }));
@@ -13,16 +13,16 @@ export function settings({ $, el, api, toast, getState, refresh }) {
   };
 
   for (const a of ACCOUNTS) {
-    const r = { box: el('div', 'conn'), status: el('span', 'pill', 'Checking…'), msg: el('div', 'small muted'), login: el('div', 'row hidden') };
-    const code = Object.assign(el('input'), { placeholder: 'Paste the code from the sign-in page', autocomplete: 'off' });
+    const r = { box: el('div', 'conn'), status: el('span', 'pill', 'Checking…'), msg: Object.assign(el('div', 'small muted'), { role: 'status' }), login: el('div', 'row hidden') };
+    const code = Object.assign(el('input'), { placeholder: 'Paste the code from the sign-in page', autocomplete: 'off', ariaLabel: `Sign-in code for ${a.name}` });
     r.signin = button('Sign in', () => api('/api/accounts/login', { id: a.id }).catch((e) => toast(e.message)), 'primary');
     r.signout = button('Sign out', async () => pill(r, (await api('/api/accounts/logout', { id: a.id }))[a.id]));
     r.open = button('Open sign-in page', () => api('/api/accounts/open', { id: a.id }));
-    r.code = el('div', 'row hidden'); r.code.append(code, button('Send', () => { api('/api/accounts/code', { id: a.id, code: code.value }); code.value = ''; }));
+    r.code = el('div', 'row hidden'); r.code.append(code, button('Submit code', () => { api('/api/accounts/code', { id: a.id, code: code.value }).catch((e) => (r.msg.textContent = e.message)); code.value = ''; }));
     r.login.append(r.open, button('Cancel', () => api('/api/accounts/cancel', { id: a.id })));
     const head = el('div', 'row'), acts = el('div', 'row');
     head.append(el('b', '', a.name), r.status);
-    acts.append(r.signin, button('Test', () => test(a.id, r.msg)), r.signout);
+    acts.append(r.signin, Object.assign(button('Test', () => test(a.id, r.msg)), { ariaLabel: `Test ${a.name}` }), r.signout);
     r.box.append(head, acts, r.login, r.code, r.msg); $('#conns').append(r.box); rows.set(a.id, r);
   }
   $('#gemini-test').onclick = async () => { if (form.gemini.value) { await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value }); form.gemini.value = ''; $('#k-gemini').textContent = 'saved'; } test('gemini', $('#gemini-msg')); };
@@ -42,20 +42,21 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     const e = s.settings.embed ?? { kind: 'builtin' };
     form.embedKind.value = e.kind; form.embedUrl.value = e.url ?? 'http://127.0.0.1:11434/v1'; form.embedModel.value = e.model ?? 'nomic-embed-text'; form.embedDim.value = e.dim ?? 768;
     $('#embed-note').textContent = e.kind === 'builtin' && !s.builtinEmbed ? 'The built-in model is not installed yet, so basic search is used.' : `In use: ${s.embedder}`;
-    embedShown(); dlg.showModal();
+    embedShown(); $('#settings-err').textContent = ''; dlg.showModal();
     const all = await api('/api/accounts', {}).catch(() => null);
     if (all) { for (const [id, r] of rows) pill(r, all[id]); $('#k-gemini').textContent = all.gemini.connected ? 'saved' : ''; }
   };
-  dlg.onclose = async () => {
-    if (dlg.returnValue !== 'save') return;
+  // Save runs the saves first and closes only when they worked, so a failure keeps what was typed on screen.
+  $('#settings-save').onclick = async () => {
+    const err = $('#settings-err'); err.textContent = '';
     try {
       if (form.brain.value !== getState().brain) await api('/api/brain', { id: form.brain.value });
       if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
       await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || undefined, embed: embed() });
       if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
       if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
-      toast('Saved.'); refresh();
-    } catch (e) { toast(e.message); }
+      dlg.close(); toast('Saved.'); refresh();
+    } catch (e) { err.textContent = `Not saved: ${e.message}`; }
   };
 
   /** Progress from a sign-in started above. */

@@ -11,13 +11,20 @@ const api = async (path, body) => {
   if (!r.ok) throw new Error(j.error || `Kestrel answered ${r.status}`);
   return j;
 };
-const toast = (text) => { const t = el('div', 'toast', text); $('#toasts').append(t); setTimeout(() => t.remove(), 5000); };
+/** Screen readers hear finished replies, errors and outcomes once, never the stream token by token. */
+const announce = (text) => { $('#sr').textContent = ''; requestAnimationFrame(() => ($('#sr').textContent = text)); };
+const toast = (text) => { const t = el('button', 'toast', text); t.title = 'Dismiss'; t.onclick = () => t.remove(); $('#toasts').append(t); setTimeout(() => t.matches(':hover, :focus') || t.remove(), 8000); };
 const log = $('#log'), input = $('#input'), hello = $('#hello');
+const openSettings = () => $('#open-settings').click();
 let state = null, bot = null, botText = '', frame = 0, heard = null;
 const steps = new Map();
 
 const scroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight; };
 function say(cls, text) { hello.remove(); const m = el('div', `msg ${cls}`, text); log.append(m); scroll(); return m; }
+function sayError(text) {
+  const m = say('error', text); announce(text);
+  if (/settings/i.test(text)) { const b = el('button', 'ghost', 'Open Settings'); b.type = 'button'; b.onclick = openSettings; m.append(b); }
+}
 function botBubble() {
   if (bot) return bot;
   hello.remove();
@@ -31,7 +38,7 @@ function addText(t) {
   botBubble(); botText += t;
   if (!frame) frame = requestAnimationFrame(() => { frame = 0; bot.querySelector('.body').innerHTML = markdown(botText); scroll(); });
 }
-function endBot() { bot?.querySelector('.body').classList.remove('typing'); if (bot && !botText.trim()) bot.remove(); bot = null; }
+function endBot() { bot?.querySelector('.body').classList.remove('typing'); if (bot && !botText.trim()) bot.remove(); else if (bot) announce(botText); bot = null; }
 
 const summary = (args) => { const v = Object.values(args ?? {}).find((x) => typeof x === 'string') ?? ''; return v.length > 90 ? `${v.slice(0, 90)}…` : v; };
 function step(e) {
@@ -46,22 +53,31 @@ function stepDone(e) {
   const d = el('details'), s = el('summary', '', e.ok ? 'Result' : 'Why it stopped'), pre = el('pre', '', e.text);
   d.append(s, pre); li.append(d);
 }
+const settle = (card, text) => { card.classList.add('done'); card.append(el('div', 'muted small', text)); };
 function approval({ id, key, tool, args, reason }) {
   endBot();
   const card = el('div', 'ask'), row = el('div', 'row'), yes = el('button', 'primary', 'Allow once'), no = el('button', 'ghost', 'Don’t allow');
   card.append(el('h2', '', reason || `Kestrel wants to use ${tool}`), el('div', 'muted small', tool), el('pre', '', JSON.stringify(args, null, 2)), row);
   row.append(yes, no);
-  const answer = (ok) => api('/api/approve', { id, key, yes: ok }).catch(() => toast('That request had already expired.')).finally(() => { card.classList.add('done'); card.append(el('div', 'muted small', ok ? 'Allowed once.' : 'Not allowed.')); });
+  const answer = async (ok) => {
+    yes.disabled = no.disabled = true;
+    const text = await api('/api/approve', { id, key, yes: ok }).then(() => (ok ? 'Allowed once.' : 'Not allowed.'), () => 'This request had expired, so nothing ran.');
+    settle(card, text); announce(text); input.focus();
+  };
   yes.onclick = () => answer(true); no.onclick = () => answer(false);
-  hello.remove(); log.append(card); scroll(); yes.focus({ preventScroll: true });
+  hello.remove(); log.append(card); scroll(); yes.focus({ preventScroll: true }); announce(`Kestrel needs your yes: ${card.firstChild.textContent}`);
 }
 function shield(t = state?.taint) {
-  const box = $('#shield'); box.replaceChildren();
-  if (!t?.private.length && !t?.untrusted.length) box.append(el('span', 'pill ok', 'Clean chat: safe steps run straight away'));
-  if (t?.private.length) box.append(el('span', 'pill warn', 'Your data is in this chat: sending anything out asks first'));
+  const box = $('#shield'); box.replaceChildren(); // worst first, so a narrow window keeps the one that matters
   if (t?.untrusted.length) box.append(el('span', 'pill bad', `Text from ${t.untrusted[0]} is here: every action asks first`));
+  if (t?.private.length) box.append(el('span', 'pill warn', 'Your data is in this chat: sending anything out asks first'));
+  if (!t?.private.length && !t?.untrusted.length) box.append(el('span', 'pill ok', 'Clean chat: safe steps run straight away'));
 }
-function busy(on) { $('#send').classList.toggle('hidden', on); $('#stop').classList.toggle('hidden', !on); if (!on) endBot(); }
+function busy(on) {
+  if (state) state.running = on;
+  $('#send').classList.toggle('hidden', on); $('#stop').classList.toggle('hidden', !on);
+  if (!on) { endBot(); for (const c of log.querySelectorAll('.ask:not(.done)')) settle(c, 'Expired: the task ended before an answer.'); }
+}
 
 function onEvent(e) {
   if (e.type === 'text') addText(e.text);
@@ -70,9 +86,9 @@ function onEvent(e) {
   else if (e.type === 'approval') approval(e.request);
   else if (e.type === 'taint') shield(e);
   else if (e.type === 'status') { endBot(); say('status', e.text); }
-  else if (e.type === 'error') { endBot(); say('status', e.message); }
+  else if (e.type === 'error') { endBot(); sayError(e.message); }
   else if (e.type === 'login') onLogin(e);
-  else if (e.type === 'turn') { busy(e.running); $('#brain-label').textContent = e.brain; }
+  else if (e.type === 'turn') { busy(e.running); if (e.brain) $('#brain-label').textContent = e.brain; }
 }
 
 async function refresh() {
@@ -80,29 +96,46 @@ async function refresh() {
   $('#brain-label').textContent = state.brains.find((b) => b.id === state.brain)?.label ?? '';
   shield(); busy(state.running);
   $('#audit').textContent = state.audit.ok ? `Audit log: ${state.audit.lines} entries, unbroken` : `Audit log was changed at entry ${state.audit.brokenAt}`;
+  $('#audit').classList.toggle('bad', !state.audit.ok);
   $('#k-anthropic').textContent = state.keys.anthropic ? 'saved' : ''; $('#k-gemini').textContent = state.keys.gemini ? 'saved' : '';
+  const all = await api('/api/accounts', {}).catch(() => null); // first run: say what to do before the first message fails
+  $('#connect').classList.toggle('hidden', !all || !!(state.brain === 'api' ? state.keys.anthropic : all[state.brain]?.connected));
 }
 
 async function send(text) {
-  text = text.trim(); if (!text) return;
-  say('user', text); input.value = ''; input.style.height = '';
-  try { await api('/api/send', { text }); } catch (e) { say('status', e.message); }
+  text = text.trim(); if (!text || state?.running) return;
+  const m = say('user', text); input.value = ''; input.style.height = '';
+  try { await api('/api/send', { text }); } catch (e) { m.remove(); input.value = text; sayError(e.message); }
 }
 $('#composer').onsubmit = (ev) => { ev.preventDefault(); send(input.value); };
-input.onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(input.value); } };
+input.onkeydown = (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(input.value); }
+  if (ev.key === 'Escape' && state?.running) stop();
+};
 input.oninput = () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-$('#stop').onclick = () => api('/api/stop', {});
-document.onkeydown = (ev) => { if (ev.key === 'Escape' && state?.running) api('/api/stop', {}); };
-$('#new').onclick = async () => { await api('/api/new', {}); log.replaceChildren(hello); $('#activity').replaceChildren(); steps.clear(); bot = null; };
+const stop = () => api('/api/stop', {}).then(() => { say('status', 'Stopped.'); input.focus(); });
+$('#stop').onclick = stop;
+$('#new').onclick = async () => {
+  if (log.querySelector('.msg, .ask') && !confirm('Start a new chat? This one will be cleared.')) return;
+  await api('/api/new', {}); log.replaceChildren(hello); $('#activity').replaceChildren(); steps.clear(); bot = null; input.focus();
+};
+$('#connect button').onclick = openSettings;
+for (const r of document.querySelectorAll('[data-rail]')) r.onclick = () => { const on = $(`.rail.${r.dataset.rail}`).classList.toggle('open'); r.setAttribute('aria-expanded', on); };
 
 for (const s of ['What’s taking up space in my Downloads folder?', 'Summarise the newest file in my Documents', 'Remember that I prefer morning meetings', 'What do my notes say about my goals?']) {
-  const b = el('button', '', s); b.onclick = () => send(s); $('#starters').append(b);
+  const b = el('button', '', s); b.type = 'button'; b.onclick = () => send(s); $('#starters').append(b);
 }
 
 $('#mem-form').onsubmit = async (ev) => {
   ev.preventDefault();
-  const hits = await api(`/api/memory?q=${encodeURIComponent($('#mem-q').value)}`).catch((e) => (toast(e.message), []));
-  const ol = $('#mem-hits'); ol.replaceChildren(...(hits.length ? hits : [{ heading: 'Nothing found', text: '' }]).map((h) => { const li = el('li'); li.append(el('b', '', h.path ? `${h.path} › ${h.heading}` : h.heading), h.text.slice(0, 220)); return li; }));
+  const q = $('#mem-q').value.trim(), ol = $('#mem-hits'); if (!q) return;
+  ol.ariaBusy = 'true'; ol.replaceChildren(el('li', 'muted', 'Searching…'));
+  try {
+    const hits = await api(`/api/memory?q=${encodeURIComponent(q)}`);
+    ol.replaceChildren(...(hits.length ? hits.map((h) => { const li = el('li'); li.append(el('b', '', `${h.path} › ${h.heading}`), h.text.slice(0, 220)); return li; }) : [el('li', 'muted', 'No notes match that.')]));
+    announce(`${hits.length} note${hits.length === 1 ? '' : 's'} found`);
+  } catch (e) { ol.replaceChildren(el('li', 'bad', `Search failed: ${e.message}`)); }
+  ol.ariaBusy = 'false';
 };
 
 const onLogin = settings({ $, el, api, toast, getState: () => state, refresh });
@@ -111,16 +144,22 @@ const theme = () => document.documentElement.dataset.theme = localStorage.getIte
 $('#theme').onclick = () => { const dark = matchMedia('(prefers-color-scheme: dark)').matches, cur = localStorage.getItem('theme') || (dark ? 'dark' : 'light'); localStorage.setItem('theme', cur === 'dark' ? 'light' : 'dark'); theme(); };
 theme();
 
-const vbtn = $('#voice');
+const vbtn = $('#voice'), VOICE = { connecting: 'Connecting…', listening: 'Listening', working: 'Working…' };
 const voice = new Voice({
   api,
-  onState: (s, msg) => { vbtn.classList.toggle('on', s !== 'off' && s !== 'error'); vbtn.classList.toggle('busy', s === 'connecting' || s === 'working'); if (s === 'error') toast(msg); },
+  onState: (s, msg) => {
+    const on = s !== 'off' && s !== 'error';
+    vbtn.classList.toggle('on', on); vbtn.classList.toggle('busy', s === 'connecting' || s === 'working');
+    vbtn.setAttribute('aria-pressed', on); vbtn.ariaLabel = vbtn.title = on ? `Stop voice mode (${VOICE[s] ?? s})` : 'Start voice mode';
+    if (VOICE[s]) announce(`Voice: ${VOICE[s]}`);
+    if (s === 'error') sayError(msg);
+  },
   onLevel: (v) => vbtn.style.setProperty('--level', String(Math.min(1, v * 3))),
   onHeard: (t) => { heard ??= say('user', ''); heard.textContent += t; },
   onSaid: (t) => { heard = null; addText(t); },
   onTurnEnd: () => { heard = null; endBot(); },
 });
-vbtn.onclick = () => (voice.on ? voice.stop() : voice.start().catch((e) => { voice.stop(); toast(e.message); }));
+vbtn.onclick = () => (voice.on ? voice.stop() : voice.start().catch((e) => { voice.stop(); sayError(e.message); }));
 
 new EventSource('/api/events').onmessage = (m) => onEvent(JSON.parse(m.data));
-refresh().catch((e) => toast(e.message));
+refresh().catch((e) => sayError(e.message));

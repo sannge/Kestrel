@@ -13,6 +13,8 @@
   <div class="brand"><img src="/icon.svg" alt=""><span>Kestrel</span></div>
   <div id="shield" class="shield" role="status"></div>
   <div class="bar-end">
+    <button class="icon rail-btn mem" data-rail="left" aria-expanded="false" title="Memory" aria-label="Show memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l5.3 5.3 1.4-1.4-5.3-5.3A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg></button>
+    <button class="icon rail-btn steps" data-rail="right" aria-expanded="false" title="Steps" aria-label="Show steps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zm-4 6h2v2H4zm4 0h12v2H8z"/></svg></button>
     <button class="icon" id="theme" title="Light or dark" aria-label="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
     <button class="icon" id="open-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5z"/></svg></button>
   </div>
@@ -28,11 +30,12 @@
   </aside>
 
   <section class="chat" aria-label="Conversation">
-    <div id="log" class="log" aria-live="polite">
+    <div id="log" class="log" role="log" aria-live="off">
       <div class="hello" id="hello">
         <img class="mark" src="/icon.svg" alt="">
         <h1>What can I take off your plate?</h1>
         <p class="muted">I can read and organise files, run commands, look things up and remember what matters. Risky steps wait for your yes.</p>
+        <div class="connect hidden" id="connect"><span>Connect your Claude or ChatGPT subscription to start.</span><button type="button" class="primary">Open Settings</button></div>
         <div class="starters" id="starters"></div>
       </div>
     </div>
@@ -70,8 +73,8 @@
       <div id="conns" class="conns"></div>
       <div class="conn">
         <div class="row"><b>Gemini voice</b><span class="tag" id="k-gemini"></span></div>
-        <div class="row"><input name="gemini" type="password" autocomplete="off" aria-label="Gemini API key" placeholder="Paste a Gemini API key (kept in your system keychain)"><button type="button" class="ghost" id="gemini-test">Test</button></div>
-        <div class="small muted" id="gemini-msg"></div>
+        <div class="row"><input name="gemini" type="password" autocomplete="off" aria-label="Gemini API key" placeholder="Paste a Gemini API key (kept in your system keychain)"><button type="button" class="ghost" id="gemini-test">Save and test</button></div>
+        <div class="small muted" id="gemini-msg" role="status"></div>
       </div>
     </fieldset>
     <fieldset>
@@ -86,12 +89,14 @@
         <label>Vector size<input name="embedDim" type="number" min="8" max="8192"></label>
         <label>Key <span class="muted">if needed</span><input name="embedKey" type="password" autocomplete="off"></label>
       </div>
-      <div class="row"><button type="button" class="ghost" id="embed-test">Test</button><span class="small muted" id="embed-msg"></span></div>
+      <div class="row"><button type="button" class="ghost" id="embed-test" aria-label="Test the search model">Test</button><span class="small muted" id="embed-msg" role="status"></span></div>
       <div class="small muted" id="embed-note"></div>
     </fieldset>
-    <menu><button value="cancel" class="ghost">Close</button><button value="save" class="primary">Save</button></menu>
+    <p class="small bad" id="settings-err" role="alert"></p>
+    <menu><button value="cancel" class="ghost">Close</button><button type="button" class="primary" id="settings-save">Save</button></menu>
   </form>
 </dialog>
-<div id="toasts" class="toasts"></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<div id="sr" class="sr" role="status" aria-live="polite"></div>
 </body>
 </html>

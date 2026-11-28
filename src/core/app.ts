@@ -73,13 +73,16 @@ export class App {
   /** Runs one message. A second message while one is running is refused rather than queued. */
   async send(text: string): Promise<void> {
     if (this.#turn) throw new Error('Still working on the last message.');
-    const b = this.brain(), turn = (this.#turn = new AbortController());
-    this.session.newTurn();
-    this.audit.write({ kind: 'turn', note: `${b.id}: ${text.slice(0, 200)}` });
-    this.emit({ type: 'turn', running: true, brain: b.label });
-    try { await b.turn(text, this.session, turn.signal); }
-    catch (e) { if (!turn.signal.aborted) this.emit({ type: 'error', message: (e as Error).message }); }
-    finally { this.#turn = null; this.emit({ type: 'turn', running: false, brain: b.label }); }
+    const turn = (this.#turn = new AbortController());
+    let label = '';
+    try { // brain() can throw (no API key yet): that must still reach the window as an error, not vanish.
+      const b = this.brain(); label = b.label;
+      this.session.newTurn();
+      this.audit.write({ kind: 'turn', note: `${b.id}: ${text.slice(0, 200)}` });
+      this.emit({ type: 'turn', running: true, brain: label });
+      await b.turn(text, this.session, turn.signal);
+    } catch (e) { if (!turn.signal.aborted) this.emit({ type: 'error', message: (e as Error).message }); }
+    finally { this.#turn = null; this.emit({ type: 'turn', running: false, brain: label }); }
   }
   stop() { this.#turn?.abort(); this.session.approvals.cancelAll(); }
   /** A new chat: the brains forget, and the taint starts clean because nothing is in the conversation any more. */
