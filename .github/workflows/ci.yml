@@ -108,3 +108,5 @@ jobs:
         with:
           name: screenshots
           path: docs/screenshots
+      - name: Print the screenshots (base64), for environments that can read logs but not artifacts
+        run: for f in docs/screenshots/*.png; do echo "PNG $(basename "$f") $(sha256sum "$f" | cut -c1-64)"; base64 -w 8000 "$f" | sed 's/^/B64 /'; done

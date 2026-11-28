@@ -1,89 +1,166 @@
 # Kestrel
 
-A personal AI assistant for your own Mac or Windows PC. It thinks with **your Claude or ChatGPT subscription** (or the Claude API), talks with **Gemini Live**, remembers with **SQLite**, and every action it takes on your computer goes through one safety door that checks it, asks you when it's risky, and records it.
+[![ci](https://github.com/sannge/Kestrel/actions/workflows/ci.yml/badge.svg)](https://github.com/sannge/Kestrel/actions/workflows/ci.yml)
+![macOS and Windows](https://img.shields.io/badge/desktop-macOS%20%7C%20Windows-2f6f5e)
+![Node 22.18+](https://img.shields.io/badge/node-22.18%2B-3c873a)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+A personal AI assistant that lives on your own Mac or Windows PC. It thinks with **your Claude or ChatGPT subscription**, talks with **Gemini Live**, remembers your notes with **SQLite**, and every step it takes on your computer goes through one safety door that checks it, asks you when it's risky, and records it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/main-dark.png">
+  <img alt="Kestrel's window: a memory search that found the car note from the word vehicle, steps on the right, and a request to replace a note waiting for your yes" src="docs/screenshots/main.png">
+</picture>
+
+<sub>The real app, rendered in CI with demo notes: memory search found the car note from "vehicle", a read ran straight away, and replacing a note waits for your yes.</sub>
+
+## Highlights
+
+| | |
+|---|---|
+| **🔑 Your own subscriptions**<br/>Sign in to Claude or ChatGPT from Settings with each provider's own page. Switch brains mid-day; the Claude API works too. | **🎙️ Talk to it**<br/>Gemini Live voice. Your key never leaves your computer: the session runs on a one-use token locked to Kestrel's tools. |
+| **🧠 Remembers your notes**<br/>Plain Markdown, indexed in SQLite by words and by meaning, with a small model that runs on your computer. | **🛡️ One safety door**<br/>Every tool call is checked. Safe steps run, risky ones ask you once, dangerous ones never run. |
+| **🧯 Leak and injection guard**<br/>Once your files are in the chat, sending anything out asks first. Once web text is in, every action asks first. | **🖥️ A real desktop app**<br/>One-line install, an icon in Applications or the Start menu, one running copy, quits when you close it. |
+
+## Install
+
+You need [Node.js 22.18 or newer](https://nodejs.org) (the LTS is fine). Then paste one line.
+
+**macOS** (Terminal):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.sh | bash
+```
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1 | iex
+```
+
+Kestrel appears in `~/Applications` and on the Desktop on a Mac, and in the Start menu and on the Desktop on Windows. Run the same line again to update. It takes about TBD_SIZE of disk, mostly the Claude and ChatGPT sign-in programs, which come with it so there's nothing else to install. Your notes, settings and keys are never touched by an install or an update.
+
+**Uninstall:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.sh | bash -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1))) -Uninstall
+```
+
+On Windows you can also remove it from **Settings > Apps**. Your settings and history stay in Kestrel's data folder until you delete it.
+
+Both installers are short scripts you can read first: [install.sh](install/install.sh), [install.ps1](install/install.ps1). CI runs them on every commit on a fresh Mac and Windows machine, launches the app from its icon, updates it while it's running and uninstalls it.
+
+## Set up, all in Settings
+
+Open **Settings** (the gear at the top). No terminal needed.
+
+<img alt="Kestrel's Settings: Claude and ChatGPT sign-in with Test buttons, the Gemini key, and the memory search model" src="docs/screenshots/settings.png" width="760">
+
+| Row | What it does |
+|---|---|
+| **Claude subscription** | **Sign in** opens Claude's own sign-in page in your browser. **Test** makes Claude read a throwaway file through Kestrel's tools and checks the answer. |
+| **ChatGPT subscription** | The same, with ChatGPT's own sign-in page. |
+| **Gemini key** | Paste it once; it goes to your system keychain and is never shown again. **Test** opens a short voice session. |
+| **Memory search** | Built-in model, your own embeddings server (Ollama, LM Studio), or basic. **Test** embeds one sentence. |
+| **Claude API key** | Optional, for the Claude API brain instead of a subscription. |
+
+Kestrel never sees your passwords or sign-in tokens: each provider's own program keeps the login, and Kestrel only asks whether you're signed in.
+
+## How memory works
+
+Your notes stay plain Markdown files you can read and edit anywhere. Kestrel keeps an index of them in one SQLite file and searches it two ways at once: by the words in your question (FTS5) and by what it means (vectors in sqlite-vec). The two rankings are merged, so typos, synonyms and paraphrases still find the note.
+
+The meaning side needs an embedding model. Pick one in Settings:
+
+| Choice | How it works | Good for |
+|---|---|---|
+| **Built-in** (default) | bge-small-en-v1.5, a 34 MB model that runs inside Kestrel. Downloaded once on first use, pinned to one version and checked against its SHA-256 before it's used. | Most people. Your notes never leave your computer. |
+| **Your own server** | Any OpenAI-compatible embeddings endpoint, such as Ollama at `http://127.0.0.1:11434/v1` with `nomic-embed-text`. | A bigger or multilingual model. |
+| **Basic** | Word hashing, no model at all. | Fully offline from the first second. |
+
+Changing the model rebuilds the index from your notes automatically.
+
+**Measured**, on 56 questions over 25 notes, 16 of them paraphrases that share no words with their note (like "vehicle maintenance" for a note about a Civic's oil change). `npm run bench:memory` runs it; CI runs it on every commit.
+
+| | Right note in the top 5 | Paraphrases in the top 5 |
+|---|---|---|
+| Plain word matching | 73% | 19% |
+| Kestrel, basic | 82% | 38% |
+| **Kestrel, built-in model** | **96%** | **88%** |
+
+## What every step goes through
 
 ```mermaid
 flowchart LR
   you([You]) -->|type| ui[App window<br/>127.0.0.1 only]
   you -->|talk| live[Gemini Live<br/>one-use token]
   ui --> brain{Brain}
-  brain --> claude[Claude subscription<br/>Agent SDK]
-  brain --> gpt[ChatGPT subscription<br/>Codex CLI]
+  brain --> claude[Claude subscription]
+  brain --> gpt[ChatGPT subscription]
   brain --> api[Claude API]
   claude & gpt & api & live -->|every tool call| door[[Session door<br/>validate · policy · taint · ask · timeout]]
   door -->|safe / your yes| tools[files · shell · web · memory]
   door -->|refused| no[blocked with a reason]
   door --> audit[(hash-chained<br/>audit log)]
   tools --> mem[(SQLite<br/>FTS5 + sqlite-vec)]
+  mem --- emb[bge-small<br/>on your computer]
 ```
 
-## Start
-
-You need [Node.js 22.18+](https://nodejs.org).
-
-```sh
-git clone https://github.com/sannge/Kestrel && cd Kestrel
-npm ci
-npm start
-```
-
-Kestrel opens in its own window (Edge or Chrome in app mode, with its own profile). Pick a brain at the top:
-
-| Brain | What you need |
-|---|---|
-| Claude (subscription) | Claude Code signed in once: `npm i -g @anthropic-ai/claude-code` then `claude` and log in |
-| ChatGPT (subscription) | Codex CLI signed in once: `npm i -g @openai/codex` then `codex login` |
-| Claude API | `npm start -- key anthropic` (saved in your system keychain) |
-| Voice (Gemini Live) | `npm start -- key gemini`, then press the mic button |
-
-Check that each one really works on your machine: `npm run check:live`. It signs in with your own logins, makes each brain read a test file through Kestrel's tools, opens a Gemini voice session, and prints PASS, FAIL or SKIP. It never prints a key.
-
-## How it compares with Jarvis
-
-Measured, not claimed: both benchmarks run in CI.
-
-| | Jarvis | Kestrel |
-|---|---|---|
-| Jarvis's own safety test cases (421) | its baseline | **0 looser**, 415 identical, 6 stricter (`npm run bench:jarvis`) |
-| Finding the right note in the top 5 (40 questions, typos included) | 95% with word matching | **100%**, words + meaning in SQLite (`npm run bench:memory`) |
-| Thinks with | its own setup | Claude subscription, ChatGPT subscription or Claude API, switchable mid-day |
-| Every action | checked by its policy | checked by the same policy, plus taint tracking, one-shot approvals and a tamper-evident log |
-
-What Kestrel adds on top of the policy:
-
-- **Taint tracking.** Once your files or notes are in the chat, anything that sends data out asks first. Once web text is in the chat, every action asks first. That's the pattern behind data leaks and prompt injection, stopped at the step where it would do harm.
+- **The policy.** Every file, shell, web and memory step is checked in `src/safety`: SAFE runs, ASK waits for your click, BLOCK never runs. Letter case, trailing dots, wildcards, links, nested shells and Windows `cmd` syntax are all followed.
+- **Taint tracking.** Once your files or notes are in the chat, anything that sends data out asks first. Once web text is in the chat, every action asks first. That stops data leaks and prompt injection at the step where they would do harm.
 - **Approvals bound to the exact step.** A yes covers that tool with those arguments, once, for five minutes. No keyboard shortcut approves anything, so pasted text can't click yes for you.
-- **A hash-chained audit log.** `npm start -- audit` tells you whether any past entry was edited, deleted or reordered, and where.
-- **Secrets stay out.** Commands run without your API keys in their environment, keys can't be saved into notes, and AI logins (`~/.claude`, `~/.codex`) are never readable by a tool.
-- **One door for every brain.** Claude Code's and Codex's own tools are switched off; they can only use Kestrel's, so switching brains never changes what's allowed.
-
-Jarvis still has things Kestrel doesn't yet: skills, screen control, drawing and external MCP servers. Its macOS keychain access goes through a signed helper, which is stronger than the `security` command Kestrel uses.
+- **One door for every brain.** Claude's and ChatGPT's own tools are switched off; they can only use Kestrel's, so switching brains never changes what's allowed.
+- **Secrets stay out.** Commands run without your keys in their environment, keys can't be saved into notes, and the AI sign-ins and Kestrel's own app folder can't be read or changed by a tool.
+- **A tamper-evident log.** Every check and result is chained by hash, so any edited, deleted or reordered entry is found.
 
 ## Design choices
 
-**SQLite for memory (node:sqlite + FTS5 + sqlite-vec).** One file, no server to run, and it ships inside Node 22, so nothing native to compile on Windows. Word search and meaning search live in the same database and are merged by rank fusion, which is why typos and paraphrases still find the note. Your notes stay plain Markdown, so you can read and edit them anywhere; the database is just an index and rebuilds itself.
+**SQLite for memory.** One file, no server to run, and it ships inside Node 22, so nothing native to compile on Windows. Word and meaning search live in the same database. The notes are the source of truth, so the index can always be rebuilt.
 
-**A localhost web UI instead of Electron or Tauri.** It is the same code on Mac and Windows with no build step, and updates are a `git pull`. It is locked down like a remote site: 127.0.0.1 only, a per-launch token in an HttpOnly cookie, host and origin checks against DNS rebinding and cross-site requests, and a strict CSP with no inline scripts.
+**A local web window instead of Electron.** It's the same code on Mac and Windows with no build step, and it opens in Edge or Chrome's app mode with its own profile, so no extension or other tab can see it. It's locked down like a remote site: 127.0.0.1 only, a per-launch token in an HttpOnly cookie, host and origin checks against DNS rebinding and cross-site requests, and a strict CSP with no inline scripts.
 
-**Subscriptions through their official CLIs.** The Claude Agent SDK and Codex CLI use the logins you already have, so Kestrel never sees or stores your password or token. Their built-in tools are off and Kestrel's tools reach them over MCP, so the policy can't be bypassed by picking a different brain.
+**Subscriptions through the providers' own programs.** They handle sign-in and keep the login, so Kestrel never holds a password or token, and Kestrel's tools reach them over MCP so the policy can't be bypassed.
 
-**Gemini Live with a one-use token.** Your Gemini key never leaves your computer: Kestrel asks Google for a token that works once, for 30 minutes, locked to Kestrel's own instructions and tools. Voice tool calls come back through the same door as typed ones.
+**A bundled model with an escape hatch.** The built-in model makes paraphrase search work with no setup and no data leaving the computer. Pinning it by checksum means a changed file is refused, and the endpoint option covers anyone who wants a bigger model.
+
+**One-line installers now, signed packages later.** A script anyone can read installs the same code CI tests. A signed `.dmg` and `.exe` would remove the Node requirement and the "unknown developer" step, but need paid Apple and Windows signing certificates; the app is built so that can be added without changing it.
 
 ## Layout
 
 ```
+install      the one-line installers for macOS and Windows
+assets       app icons
 src/safety   the policy: paths, shell lexer and rules, web addresses, taint, approvals
-src/core     the session door and app state
+src/core     the session door, app state, Settings' connection tests
 src/tools    files, shell, web, memory
-src/brains   Claude subscription, ChatGPT subscription, Claude API, MCP bridge
-src/memory   SQLite index over Markdown notes
+src/brains   Claude and ChatGPT subscriptions and sign-in, Claude API, MCP bridge
+src/memory   SQLite index over Markdown notes, embedding models
 src/audit    hash-chained log
-src/server   local server, app window, Gemini Live tokens
+src/server   local server, app window, single running copy, Gemini Live tokens
 web          the app window (no framework, no build)
-bench        Jarvis conformance and memory recall
+bench        memory recall benchmark and safety conformance cases
+scripts      size check, live check, model pinning, screenshots
+docs         screenshots
 ```
 
-`npm test` runs everything offline. CI runs it three times over on Windows, macOS and Linux.
+## Develop
+
+```sh
+git clone https://github.com/sannge/Kestrel && cd Kestrel
+npm ci
+npm start            # opens the window
+npm test             # everything, offline
+npm run bench:memory -- --builtin
+npm run check:live   # the same checks as the Test buttons, from a terminal
+```
+
+CI runs the tests three times over on Windows, macOS and Linux with Node 22.18 and 24, plus the installers, the built-in model benchmark and the screenshots above.
+
+Not in Kestrel yet: skills, screen control and connecting your own MCP servers.
 
 See [SECURITY.md](SECURITY.md) for what Kestrel protects against and what it doesn't.
 
