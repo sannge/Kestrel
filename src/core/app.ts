@@ -19,6 +19,7 @@ import { SCREEN_TOOLS } from '../tools/screen.ts';
 import { Helper, type Access } from '../screen/helper.ts';
 import { Jobs } from './jobs.ts';
 import { Talk } from './talk.ts';
+import { startBox } from './box.ts';
 import { notify } from './notify.ts';
 import { forgetChat, loadChat, saveChat, type Line, type SavedChat } from './chat.ts';
 import type { LoginEvent } from '../brains/accounts.ts';
@@ -149,6 +150,7 @@ export class App {
     const talk = (this.talk = new Talk(this));
     // The talk key: Kestrel listens itself, or (with Gemini Live chosen) the window starts voice mode.
     this.screen.on('talk', () => (this.settings.talk === 'live' ? this.emit({ type: 'talk' }) : void talk.toggle()));
+    startBox(this);
     this.screenAccess = await this.screen.start().catch((e: Error) => { console.error('[kestrel] screen helper:', e.message); return null; });
     talk.rearm();
     this.on((e) => {

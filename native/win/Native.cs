@@ -11,6 +11,7 @@ static class Native {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
   [DllImport("user32.dll")] internal static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] internal static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+  [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] internal static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
   [DllImport("user32.dll", SetLastError = true)] internal static extern uint SendInput(uint count, INPUT[] inputs, int size);
 

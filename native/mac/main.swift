@@ -1,5 +1,5 @@
 // Kestrel's screen helper for macOS. Kestrel starts it and sends one JSON request a line on stdin; each answer is
-// one JSON line on stdout ({"id", "ok", "result" | "error"}), and {"event": "talk"} when the talk key is pressed.
+// one JSON line on stdout ({"id", "ok", "result" | "error"}), and events ({"event": "talk" | "open" | "quit" | "ask" | "heard"}) from its keys, menu, box and microphone.
 // It decides nothing: Kestrel has already asked the user for every step it sends. Closing stdin ends it.
 import AppKit
 
@@ -33,6 +33,7 @@ func request(_ what: String) {
   case "listen":
     if m["on"] as? Bool ?? false { try await Listener.shared.start(wake: m["wake"] as? Bool ?? false) } else { Listener.shared.stop() }; return [:]
   case "say": await Speaker.shared.say(m["text"] as? String ?? ""); return [:]
+  case "box": Box.shared.show(m["text"] as? String ?? ""); return [:]
   case "buddy": Overlay.shared.buddy(on: m["on"] as? Bool ?? false, text: m["text"] as? String ?? ""); return [:]
   default: throw Fail("Unknown request.")
   }

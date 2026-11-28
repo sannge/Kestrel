@@ -63,7 +63,7 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     form.buddy.checked = r?.buddy ?? true; form.openAtLogin.checked = !!r?.openAtLogin;
     for (const f of [form.buddy, form.openAtLogin]) f.closest('label').hidden = !a;
     if (!a) return box.replaceChildren(el('div', 'small muted', 'Screen control isn’t installed on this computer. Reinstall Kestrel to add it.'));
-    $('#talk-alt').textContent = a.platform === 'mac' ? 'Option' : 'Alt'; $('#tray-name').textContent = a.platform === 'mac' ? 'menu bar' : 'notification area';
+    for (const k of document.querySelectorAll('kbd.alt')) k.textContent = a.platform === 'mac' ? 'Option' : 'Alt'; $('#tray-name').textContent = a.platform === 'mac' ? 'menu bar' : 'notification area';
     if (a.platform !== 'mac') return box.replaceChildren(el('div', 'small good', 'Ready. Windows needs no extra permission.'));
     box.replaceChildren(...PERMS.map((p) => {
       const row = el('div', 'row'), on = a[p.what];

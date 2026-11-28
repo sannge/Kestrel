@@ -137,5 +137,10 @@ test('the talk key listens on the computer, sends what was said to the chosen br
   assert.deepEqual(says(), ['It is sunny.']);
   assert.deepEqual(seen, ['listen:true', 'partial:what is', 'final:what is the weather', 'listen:false']);
   assert.equal(steps().some((m) => m.cmd === 'listen' && m.wake), false, 'the wake word stays off unless turned on');
+  screen.emit('ask', { text: 'what is this?' }); // the ask box: typed over the screen, answered in the box
+  const boxes = () => steps().filter((m) => m.cmd === 'box').map((m) => m.text);
+  for (let i = 0; i < 100 && !String(boxes().at(-1) ?? '').includes('sunny'); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(told.at(-1), 'what is this?');
+  assert.match(boxes().at(-1), /^It is \*\*sunny\*\*\.\n```js/, 'the box keeps the whole answer, code included');
   assert.equal(speakable('See [the doc](https://x.y) and $x^2$.\n| a | b |\n|---|---|'), 'See the doc and .');
 });

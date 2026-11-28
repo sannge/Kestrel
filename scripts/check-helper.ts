@@ -18,6 +18,7 @@ try {
   await step('draw', { shapes: [{ kind: 'box', x: 50, y: 50, w: 100, h: 60, text: '' }], seconds: 1 });
   await step('draw', { shapes: [] });
   await step('buddy', { on: false });
+  await step('box', { text: 'Kestrel check' }); await step('box', { text: '' });
   await step('say', { text: '' });
   await step('listen', { on: true }, true); // a runner can't answer the microphone prompt, so this may wait
   await step('listen', { on: false });

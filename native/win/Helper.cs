@@ -46,6 +46,7 @@ static class Program {
         o.Ui(delegate { o.Draw(shapes, Num(m, "seconds", 10)); }); break;
       case "listen": Speech.Listen(m.ContainsKey("on") && Convert.ToBoolean(m["on"]), m.ContainsKey("wake") && Convert.ToBoolean(m["wake"])); break;
       case "say": object id; m.TryGetValue("id", out id); Speech.Say(id, Str(m, "text")); return null; // answered when the reading ends
+      case "box": string t = Str(m, "text"); o.Ui(delegate { Box.Answer(t); }); break;
       case "buddy": o.Ui(delegate { o.Buddy(m.ContainsKey("on") && Convert.ToBoolean(m["on"]), Str(m, "text")); }); break;
       default: throw new Fail("Unknown request.");
     }
