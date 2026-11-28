@@ -92,6 +92,12 @@ Kestrel never sees your passwords or sign-in tokens: each provider's own program
 
 ## On your screen
 
+<img alt="Kestrel on a Mac: the buddy dot follows the pointer across an invoice saying what it's doing, rings the total with &quot;Adds up: $1,240&quot;, underlines the due date and points at it, then boxes the Send button with &quot;Send asks you first&quot; and an arrow" src="docs/screenshots/overlay.gif" width="760">
+
+<img alt="The total ringed and labelled, the due date underlined with the pointer beside it saying it's due in two weeks" src="docs/screenshots/overlay-marks.png" width="375"> <img alt="The Send button boxed with &quot;Send asks you first&quot;, an arrow to it, and the buddy by the pointer saying &quot;Waiting for your yes&quot;" src="docs/screenshots/overlay.png" width="375">
+
+Recorded on a Mac by `scripts/overlay-demo.ts` in CI. Kestrel's marks normally never show in screen pictures, so only that recording turns them on.
+
 | Key | Mac | Windows |
 |---|---|---|
 | Talk | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> |
