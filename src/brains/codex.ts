@@ -1,4 +1,4 @@
-// The ChatGPT subscription brain: OpenAI's Codex CLI, signed in with the user's own `codex login`.
+// The ChatGPT subscription brain: OpenAI's Codex CLI, signed in from Kestrel's Settings (or `codex login`).
 // Its own shell, patch, browser and web tools are switched off and it runs in a read-only sandbox, so it can only
 // act through Kestrel's MCP tools. If it ever starts one of its own tools anyway, the run is stopped.
 import { spawn } from 'node:child_process';
@@ -9,6 +9,7 @@ import readline from 'node:readline';
 import type { Session } from '../core/session.ts';
 import { systemPrompt, type Brain } from './brain.ts';
 import type { McpBridge } from './mcp.ts';
+import { codexCmd, needsShell } from './accounts.ts';
 
 const OFF = ['shell_tool', 'unified_exec', 'apply_patch_freeform', 'js_repl', 'view_image', 'image_generation', 'multi_agent', 'plugins', 'apps', 'memory_tool', 'browser_use', 'computer_use', 'hooks', 'codex_hooks'];
 const FOREIGN = new Set(['command_execution', 'file_change', 'web_search']);
@@ -30,19 +31,19 @@ export function codexArgs(url: string, resume?: string, others: string[] = []): 
 
 export class CodexBrain implements Brain {
   readonly id = 'chatgpt'; readonly label = 'ChatGPT (your subscription)';
-  readonly #bridge: McpBridge; readonly #url: () => string; readonly #bin: string;
+  readonly #bridge: McpBridge; readonly #url: () => string;
   #thread?: string;
-  constructor({ bridge, url, bin = process.env.KESTREL_CODEX ?? 'codex' }: { bridge: McpBridge; url: () => string; bin?: string }) { this.#bridge = bridge; this.#url = url; this.#bin = bin; }
+  constructor({ bridge, url }: { bridge: McpBridge; url: () => string }) { this.#bridge = bridge; this.#url = url; }
   reset() { this.#thread = undefined; }
 
   turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
     const prompt = this.#thread ? text : `${systemPrompt(s.home)}\n\n---\n\n${text}`;
     return this.#bridge.during(s, signal, () => new Promise<void>((resolve, reject) => {
-      const win = process.platform === 'win32';
-      const child = spawn(this.#bin, codexArgs(this.#url(), this.#thread, otherMcpServers()), { cwd: s.home, signal, shell: win, env: { ...process.env, KESTREL_MCP_TOKEN: this.#bridge.token }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const c = codexCmd();
+      const child = spawn(c.file, [...c.pre, ...codexArgs(this.#url(), this.#thread, otherMcpServers())], { cwd: s.home, signal, shell: needsShell(c), windowsHide: true, env: { ...process.env, KESTREL_MCP_TOKEN: this.#bridge.token }, stdio: ['pipe', 'pipe', 'pipe'] });
       let err = '';
       child.stderr.on('data', (b: Buffer) => { err = (err + b.toString()).slice(-2000); });
-      child.on('error', (e) => reject(new Error(/ENOENT/.test(e.message) ? 'Codex CLI not found. Install it with: npm i -g @openai/codex, then run: codex login' : e.message)));
+      child.on('error', (e) => reject(new Error(/ENOENT/.test(e.message) ? 'ChatGPT support is not installed yet. Open Settings to set it up.' : e.message)));
       readline.createInterface({ input: child.stdout }).on('line', (line) => {
         let e: any; try { e = JSON.parse(line); } catch { return; }
         if (e.type === 'thread.started') this.#thread = e.thread_id;
@@ -50,7 +51,7 @@ export class CodexBrain implements Brain {
         else if (e.type === 'item.completed' && e.item?.type === 'agent_message') s.send({ type: 'text', text: `${e.item.text}\n` });
         else if (e.type === 'turn.failed' || e.type === 'error') s.send({ type: 'status', text: `ChatGPT stopped: ${e.error?.message ?? e.message}` });
       });
-      child.on('close', (code) => (code === 0 || signal.aborted || child.killed ? resolve() : reject(new Error(`Codex exited with ${code}. ${/login|auth/i.test(err) ? 'Run: codex login' : err.trim().split('\n').at(-1) ?? ''}`))));
+      child.on('close', (code) => (code === 0 || signal.aborted || child.killed ? resolve() : reject(new Error(`Codex exited with ${code}. ${/login|auth/i.test(err) ? 'Sign in to ChatGPT in Settings.' : err.trim().split('\n').at(-1) ?? ''}`))));
       child.stdin.end(prompt);
     }));
   }

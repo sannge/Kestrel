@@ -1,0 +1,58 @@
+// Renders the real app with demo notes in headless Chrome and saves the README screenshots to docs/screenshots.
+// No keys, no sign-ins, no personal data: a throwaway home folder holds everything. Run in CI (needs Chrome):
+//   CHROME=/usr/bin/google-chrome node scripts/screenshots.ts
+import fs from 'node:fs';
+import os from 'node:os';
+import nodePath from 'node:path';
+import { spawn } from 'node:child_process';
+
+const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-shots-')));
+process.env.HOME = process.env.USERPROFILE = home; process.env.KESTREL_HOME = nodePath.join(home, '.kestrel');
+const notes = nodePath.join(home, 'Documents', 'Kestrel Notes'), out = nodePath.join(import.meta.dirname, '..', 'docs', 'screenshots');
+const corpus = JSON.parse(fs.readFileSync(new URL('../bench/memory-corpus.json', import.meta.url), 'utf8')) as { notes: Record<string, string> };
+fs.mkdirSync(notes, { recursive: true }); fs.mkdirSync(process.env.KESTREL_HOME, { recursive: true }); fs.mkdirSync(out, { recursive: true });
+for (const [id, text] of Object.entries(corpus.notes)) fs.writeFileSync(nodePath.join(notes, `${id}.md`), `# ${id.replace(/-/g, ' ')}\n\n${text}\n`);
+fs.writeFileSync(nodePath.join(process.env.KESTREL_HOME, 'settings.json'), JSON.stringify({ notesDir: notes, embed: { kind: 'basic' } }));
+
+const { App } = await import('../src/core/app.ts');
+const { startServer } = await import('../src/server/http.ts');
+const app = new App(), srv = await startServer(app, 0);
+await app.syncMemory();
+
+const profile = nodePath.join(home, 'chrome');
+const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let port = '';
+for (let i = 0; i < 100 && !port; i++, await sleep(200)) { try { port = fs.readFileSync(nodePath.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]!; } catch { /* not yet */ } }
+const page = ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[]).find((t) => t.type === 'page')!;
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((r) => (ws.onopen = r));
+let seq = 0;
+const waiting = new Map<number, (v: any) => void>();
+ws.onmessage = (m) => { const d = JSON.parse(String(m.data)); waiting.get(d.id)?.(d.result); waiting.delete(d.id); };
+const cdp = (method: string, params: object = {}) => new Promise<any>((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+const js = (expression: string) => cdp('Runtime.evaluate', { expression, awaitPromise: true });
+const shot = async (name: string) => {
+  const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(nodePath.join(out, `${name}.png`), Buffer.from(data, 'base64')); console.log(`saved ${name}.png`);
+};
+
+await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 2, mobile: false });
+await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+await cdp('Page.navigate', { url: srv.openUrl }); await sleep(2500);
+// Real tool calls through Kestrel's door: a read runs straight away, replacing a note asks first.
+const tool = (name: string, args: object) => `fetch('/api/live/tool', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ name, args })}) })`;
+await js(`${tool('search_memory', { query: 'when is the car due for service' })}.then((r) => r.json())`);
+await js(`${tool('read_file', { path: '~/Documents/Kestrel Notes/car.md' })}.then((r) => r.json())`);
+void js(tool('run_command', { command: 'ls ~/Documents' }));
+void js(`${tool('write_file', { path: '~/Documents/Kestrel Notes/car.md', mode: 'replace', content: '# car\n\nOil change booked for Saturday at 9.\n' })}`);
+await sleep(1500);
+await js(`document.querySelector('#mem-q').value = 'when does the vehicle need maintenance'; document.querySelector('#mem-form').requestSubmit();`);
+await sleep(1500); await shot('main');
+await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await sleep(500); await shot('main-dark');
+await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+await js(`document.querySelector('#open-settings').click()`); await sleep(6000); await shot('settings');
+
+ws.close(); chrome.kill(); app.close(); await srv.close();
+fs.rmSync(home, { recursive: true, force: true });
+process.exit(0);

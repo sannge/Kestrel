@@ -1,4 +1,5 @@
-// kestrel                  start and open the window
+// kestrel                  start and open the window (or bring up the one already running); quits when it closes
+// kestrel launch           the same, in the background with no console: what the desktop shortcut runs
 // kestrel --no-open        start and print the link
 // kestrel audit verify     check that the audit log has not been edited
 // kestrel key anthropic|gemini   save an API key in the OS keychain (typed, not echoed)
@@ -9,6 +10,7 @@ import { openWindow } from './server/window.ts';
 import { verify } from './audit/log.ts';
 import { setSecret } from './config/secrets.ts';
 import { dataDir } from './config/dirs.ts';
+import { showRunning, startDetached, writeInstance } from './server/instance.ts';
 
 const [cmd, arg] = process.argv.slice(2);
 
@@ -35,12 +37,21 @@ if (cmd === 'audit') {
 } else if (cmd === 'key' && (arg === 'anthropic' || arg === 'gemini')) {
   setSecret(`${arg}_api_key`, (await readHidden(`Paste your ${arg === 'gemini' ? 'Gemini' : 'Anthropic'} API key (hidden): `)).trim());
   console.log('Saved in your system keychain.');
+} else if (cmd !== '--no-open' && await showRunning(dataDir())) {
+  console.log('Kestrel is already running: opened its window.');
+} else if (cmd === 'launch') {
+  startDetached(dataDir(), process.argv[1]!);
 } else {
-  const app = new App(), srv = await startServer(app);
-  await app.memory.sync().catch(() => {});
+  const app = new App();
+  let browser: ReturnType<typeof openWindow>, quitting = false;
+  const quit = async () => { if (quitting) return; quitting = true; forget(); browser?.kill(); app.close(); await srv.close(); process.exit(0); };
+  // A later window joins the first browser process and its own process exits at once, so keep the first one to close on quit.
+  const show = () => { const b = openWindow(srv.openUrl, nodePath.join(app.dir, 'window')); if (!browser || browser.exitCode !== null) browser = b; };
+  const srv = await startServer(app, undefined, cmd === '--no-open' ? {} : { show, onIdle: () => void quit() });
+  const forget = writeInstance(app.dir, { port: Number(new URL(srv.url).port), pid: process.pid, key: srv.launchKey });
+  await app.syncMemory().catch(() => {});
   console.log(`Kestrel is running at ${srv.url}  (brain: ${app.settings.brain}, notes: ${app.settings.notesDir})`);
   if (cmd === '--no-open') console.log(`Open this link to start: ${srv.openUrl}`);
-  else openWindow(srv.openUrl, nodePath.join(app.dir, 'window'));
-  const quit = async () => { app.close(); await srv.close(); process.exit(0); };
+  else show();
   process.on('SIGINT', quit); process.on('SIGTERM', quit);
 }

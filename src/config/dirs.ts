@@ -10,8 +10,10 @@ export function dataDir(env = process.env, platform = process.platform, home = o
   return nodePath.join(env.XDG_DATA_HOME ?? nodePath.join(home, '.local', 'share'), 'kestrel');
 }
 
-export interface Settings { brain: 'claude' | 'chatgpt' | 'api'; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean }
-const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodePath.join(home, 'Documents', 'Kestrel Notes'), readOnly: [], port: 4317, voice: true });
+/** builtin: a small model that runs inside Kestrel; endpoint: any OpenAI-compatible server (Ollama, LM Studio); basic: offline word hashing. */
+export interface EmbedSettings { kind: 'builtin' | 'endpoint' | 'basic'; url?: string; model?: string; dim?: number }
+export interface Settings { brain: 'claude' | 'chatgpt' | 'api'; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean; embed: EmbedSettings }
+const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodePath.join(home, 'Documents', 'Kestrel Notes'), readOnly: [], port: 4317, voice: true, embed: { kind: 'builtin' } });
 
 export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
   const file = nodePath.join(dir, 'settings.json');
@@ -20,4 +22,13 @@ export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
 export function saveSettings(s: Settings, dir = dataDir()): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify(s, null, 2), { mode: 0o600 });
+}
+
+/** Settings from the page are checked, not trusted: a known kind, an http(s) address, a sane model name and size. */
+export function cleanEmbed(e: unknown): EmbedSettings {
+  const x = (e ?? {}) as Record<string, unknown>, kind = ['builtin', 'endpoint', 'basic'].includes(x.kind as string) ? (x.kind as EmbedSettings['kind']) : 'builtin';
+  if (kind !== 'endpoint') return { kind };
+  const url = String(x.url ?? '').trim(), model = String(x.model ?? '').trim().slice(0, 200), dim = Number(x.dim);
+  if (!/^https?:\/\/[^\s]+$/.test(url) || !model || !Number.isInteger(dim) || dim < 8 || dim > 8192) throw new Error('An embeddings server needs an http(s) address, a model name and its vector size.');
+  return { kind, url, model, dim };
 }

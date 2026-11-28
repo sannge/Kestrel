@@ -43,5 +43,6 @@ test('sync is incremental, follows edits and deletions, and the index rebuilds f
 test('hybrid search beats plain word matching on the fixed eval set', async () => {
   const corpus = JSON.parse(fs.readFileSync(new URL('../bench/memory-corpus.json', import.meta.url), 'utf8'));
   const r = await evaluate(corpus);
-  assert.ok(r.kestrel.recall5 >= r.baseline.recall5 && r.kestrel.mrr > r.baseline.mrr, JSON.stringify(r));
+  const k = r.kestrel.all, b = r.baseline.all;
+  assert.ok(k.recall5 >= b.recall5 && k.mrr > b.mrr && r.kestrel.paraphrase.recall5 >= r.baseline.paraphrase.recall5, JSON.stringify(r));
 });

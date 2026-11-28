@@ -3,7 +3,7 @@ import os from 'node:os';
 import nodePath from 'node:path';
 import { Session, type KEvent } from './session.ts';
 import { Memory } from '../memory/store.ts';
-import { HttpEmbedder } from '../memory/embed.ts';
+import { HashEmbedder, makeEmbedder } from '../memory/embed.ts';
 import { Audit } from '../audit/log.ts';
 import { dataDir, loadSettings, saveSettings, type Settings } from '../config/dirs.ts';
 import { getSecret } from '../config/secrets.ts';
@@ -12,22 +12,39 @@ import { ApiBrain } from '../brains/api.ts';
 import { ClaudeBrain } from '../brains/claude.ts';
 import { CodexBrain } from '../brains/codex.ts';
 import { McpBridge } from '../brains/mcp.ts';
+import type { LoginEvent } from '../brains/accounts.ts';
 
-export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string };
+export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string } | ({ type: 'login' } & Omit<LoginEvent, 'url'>);
 
 export class App {
   readonly dir: string; readonly home = os.homedir();
-  readonly settings: Settings; readonly memory: Memory; readonly audit: Audit; readonly bridge = new McpBridge();
+  readonly settings: Settings; memory: Memory; readonly audit: Audit; readonly bridge = new McpBridge();
   session: Session; url = '';
   #brains = new Map<string, Brain>(); #turn: AbortController | null = null;
   #listeners = new Set<(e: AppEvent) => void>();
 
   constructor(dir = dataDir()) {
     this.dir = dir; this.settings = loadSettings(dir, this.home);
-    const embedUrl = process.env.KESTREL_EMBED_URL;
-    this.memory = new Memory({ dbFile: nodePath.join(dir, 'memory.db'), notesDir: this.settings.notesDir, ...(embedUrl ? { embedder: new HttpEmbedder({ url: embedUrl, model: process.env.KESTREL_EMBED_MODEL ?? 'nomic-embed-text', dim: Number(process.env.KESTREL_EMBED_DIM ?? 768) }) } : {}) });
+    this.memory = this.#openMemory();
     this.audit = new Audit(nodePath.join(dir, 'audit.jsonl'));
     this.session = this.#newSession();
+  }
+  #openMemory(embedder = makeEmbedder(this.settings.embed, nodePath.join(this.dir, 'models'), getSecret('embed_api_key') ?? undefined)): Memory {
+    return new Memory({ dbFile: nodePath.join(this.dir, 'memory.db'), notesDir: this.settings.notesDir, embedder });
+  }
+  /** After the notes folder or embedding model changes: reopen memory (re-indexing if the model differs) in a new chat. */
+  reloadMemory(fallback = false): void {
+    this.stop(); this.memory.close();
+    this.memory = this.#openMemory(fallback ? new HashEmbedder() : undefined);
+    this.reset();
+  }
+  /** Indexes the notes; if the chosen model can't load (say, offline on first run), falls back to basic search and says so. */
+  async syncMemory(): Promise<void> {
+    try { await this.memory.sync(); } catch (e) {
+      if (this.memory.embedder instanceof HashEmbedder) throw e;
+      this.reloadMemory(true); await this.memory.sync();
+      this.emit({ type: 'status', text: `The embedding model couldn't load (${(e as Error).message.slice(0, 120)}), so memory is using basic search for now.` });
+    }
   }
   #newSession(): Session {
     const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, readOnly: this.settings.readOnly });

@@ -1,0 +1,70 @@
+// Settings: connect the Claude and ChatGPT subscriptions with each provider's own sign-in, save keys to the
+// system keychain (never shown again), pick the embedding model, and test each connection. No terminal needed.
+const ACCOUNTS = [{ id: 'claude', name: 'Claude subscription' }, { id: 'chatgpt', name: 'ChatGPT subscription' }];
+
+export function settings({ $, el, api, toast, getState, refresh }) {
+  const dlg = $('#settings'), form = $('#settings-form'), rows = new Map();
+  const button = (text, act, cls = 'ghost') => Object.assign(el('button', cls, text), { type: 'button', onclick: () => act() });
+  const pill = (r, { connected, detail }) => { r.status.className = `pill ${connected ? 'ok' : 'warn'}`; r.status.textContent = detail; };
+  const test = async (id, out) => {
+    out.textContent = 'Testing… this can take up to a minute.';
+    const r = await api('/api/accounts/test', { id }).catch((e) => ({ ok: false, text: e.message }));
+    out.textContent = r.text; out.className = `small ${r.ok ? 'good' : r.ok === null ? 'muted' : 'bad'}`;
+  };
+
+  for (const a of ACCOUNTS) {
+    const r = { box: el('div', 'conn'), status: el('span', 'pill', 'Checking…'), msg: el('div', 'small muted'), login: el('div', 'row hidden') };
+    const code = Object.assign(el('input'), { placeholder: 'Paste the code from the sign-in page', autocomplete: 'off' });
+    r.signin = button('Sign in', () => api('/api/accounts/login', { id: a.id }).catch((e) => toast(e.message)), 'primary');
+    r.signout = button('Sign out', async () => pill(r, (await api('/api/accounts/logout', { id: a.id }))[a.id]));
+    r.open = button('Open sign-in page', () => api('/api/accounts/open', { id: a.id }));
+    r.code = el('div', 'row hidden'); r.code.append(code, button('Send', () => { api('/api/accounts/code', { id: a.id, code: code.value }); code.value = ''; }));
+    r.login.append(r.open, button('Cancel', () => api('/api/accounts/cancel', { id: a.id })));
+    const head = el('div', 'row'), acts = el('div', 'row');
+    head.append(el('b', '', a.name), r.status);
+    acts.append(r.signin, button('Test', () => test(a.id, r.msg)), r.signout);
+    r.box.append(head, acts, r.login, r.code, r.msg); $('#conns').append(r.box); rows.set(a.id, r);
+  }
+  $('#gemini-test').onclick = async () => { if (form.gemini.value) { await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value }); form.gemini.value = ''; $('#k-gemini').textContent = 'saved'; } test('gemini', $('#gemini-msg')); };
+
+  const embedShown = () => $('#embed-endpoint').classList.toggle('hidden', form.embedKind.value !== 'endpoint');
+  form.embedKind.onchange = embedShown;
+  const embed = () => ({ kind: form.embedKind.value, url: form.embedUrl.value.trim(), model: form.embedModel.value.trim(), dim: Number(form.embedDim.value) });
+  $('#embed-test').onclick = async () => {
+    $('#embed-msg').textContent = 'Testing…';
+    const r = await api('/api/accounts/embed-test', { embed: embed() }).catch((e) => ({ ok: false, text: e.message }));
+    $('#embed-msg').textContent = r.text; $('#embed-msg').className = `small ${r.ok ? 'good' : 'bad'}`;
+  };
+
+  $('#open-settings').onclick = async () => {
+    const s = getState();
+    form.notesDir.value = s.settings.notesDir; form.model.value = s.settings.model ?? ''; form.anthropic.value = form.gemini.value = form.embedKey.value = '';
+    const e = s.settings.embed ?? { kind: 'builtin' };
+    form.embedKind.value = e.kind; form.embedUrl.value = e.url ?? 'http://127.0.0.1:11434/v1'; form.embedModel.value = e.model ?? 'nomic-embed-text'; form.embedDim.value = e.dim ?? 768;
+    $('#embed-note').textContent = e.kind === 'builtin' && !s.builtinEmbed ? 'The built-in model is not installed yet, so basic search is used.' : `In use: ${s.embedder}`;
+    embedShown(); dlg.showModal();
+    const all = await api('/api/accounts', {}).catch(() => null);
+    if (all) { for (const [id, r] of rows) pill(r, all[id]); $('#k-gemini').textContent = all.gemini.connected ? 'saved' : ''; }
+  };
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== 'save') return;
+    try {
+      if (form.embedKey.value) await api('/api/key', { name: 'embed_api_key', value: form.embedKey.value });
+      await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || undefined, embed: embed() });
+      if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
+      if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
+      toast('Saved.'); refresh();
+    } catch (e) { toast(e.message); }
+  };
+
+  /** Progress from a sign-in started above. */
+  return function onLogin({ id, state, text }) {
+    const r = rows.get(id); if (!r) return;
+    r.login.classList.toggle('hidden', state === 'done' || state === 'failed');
+    if (state === 'code') r.code.classList.remove('hidden');
+    if (state === 'done' || state === 'failed') r.code.classList.add('hidden');
+    r.msg.className = `small ${state === 'failed' ? 'bad' : state === 'done' ? 'good' : 'muted'}`;
+    r.msg.textContent = { started: 'Starting sign-in…', open: 'Finish signing in in your browser. If it didn’t open, use the button.', code: 'If the page shows a code, paste it here.', done: 'Signed in.', failed: `Sign-in stopped: ${text ?? ''}` }[state];
+    if (state === 'done') api('/api/accounts', {}).then((all) => pill(r, all[id])).catch(() => {});
+  };
+}

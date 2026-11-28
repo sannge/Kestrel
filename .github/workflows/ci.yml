@@ -26,3 +26,83 @@ jobs:
         run: for i in 1 2 3; do npm test || exit 1; done
       - run: npm run bench:memory
       - run: npm run bench:jarvis
+
+  # The one-line installers, run on this commit exactly as a user would, then an update over a running copy and an uninstall.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      KESTREL_NO_LAUNCH: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: macOS app
+        if: runner.os == 'macOS'
+        run: |
+          git archive --format=tar.gz --prefix=Kestrel/ -o "$RUNNER_TEMP/kestrel.tgz" HEAD
+          export KESTREL_ARCHIVE="$RUNNER_TEMP/kestrel.tgz"
+          bash install/install.sh
+          plutil -lint ~/Applications/Kestrel.app/Contents/Info.plist
+          test -f ~/Applications/Kestrel.app/Contents/Resources/kestrel.icns && test -L ~/Desktop/Kestrel.app
+          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel
+          node scripts/smoke-launch.ts
+          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel && bash install/install.sh
+          bash install/install.sh --uninstall
+          test ! -e ~/Applications/Kestrel.app && test ! -e ~/Desktop/Kestrel.app
+      - name: Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git archive --format=zip --prefix=Kestrel/ -o "$env:RUNNER_TEMP\kestrel.zip" HEAD
+          $env:KESTREL_ARCHIVE = "$env:RUNNER_TEMP\kestrel.zip"
+          & ./install/install.ps1
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kestrel.lnk'
+          if (-not (Test-Path $lnk) -or -not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kestrel.lnk'))) { throw 'shortcuts missing' }
+          if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel')) { throw 'not listed in Apps' }
+          Start-Process $lnk
+          node scripts/smoke-launch.ts; if ($LASTEXITCODE) { throw 'smoke failed' }
+          Start-Process $lnk; Start-Sleep 5; & ./install/install.ps1
+          & ./install/install.ps1 -Uninstall
+          if ((Test-Path $lnk) -or (Test-Path "$env:LOCALAPPDATA\Programs\Kestrel")) { throw 'uninstall left files' }
+
+  # The built-in embedding model: print its pins (for src/memory/embed.ts) and measure it on the memory benchmark.
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --disable-warning=ExperimentalWarning scripts/model-pin.ts
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/kestrel-models
+          key: bge-small-${{ hashFiles('src/memory/embed.ts') }}
+      - run: npm run bench:memory -- --builtin
+        env:
+          KESTREL_MODELS: ${{ github.workspace }}/../.cache/kestrel-models
+
+  # README screenshots of the real app with demo notes (no keys, no sign-ins), kept as a download from each run.
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --disable-warning=ExperimentalWarning scripts/screenshots.ts
+        env:
+          CHROME: google-chrome
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: docs/screenshots

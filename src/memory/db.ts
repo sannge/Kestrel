@@ -5,7 +5,8 @@ import * as vec from 'sqlite-vec';
 
 const VERSION = 1;
 
-export function openDb(file: string, dim: number): DatabaseSync {
+/** `embedder` names the model (id) and its vector size (dim): a different model re-embeds every note. */
+export function openDb(file: string, { id, dim }: { id: string; dim: number }): DatabaseSync {
   const db = new DatabaseSync(file, { allowExtension: true });
   db.loadExtension(vec.getLoadablePath());
   db.enableLoadExtension(false); // nothing else gets loaded into this process
@@ -22,10 +23,10 @@ export function openDb(file: string, dim: number): DatabaseSync {
       pragma user_version = ${VERSION};`);
   }
   const meta = db.prepare('select value from meta where key = ?');
-  const had = (meta.get('dim') as { value: string } | undefined)?.value;
-  if (had && Number(had) !== dim) db.exec('drop table if exists chunks_vec; delete from files;'); // a new embedder: re-embed everything
+  const had = (meta.get('embedder') ?? meta.get('dim')) as { value: string } | undefined;
+  if (had && had.value !== id) db.exec('drop table if exists chunks_vec; delete from chunks_fts; delete from chunks; delete from files;'); // a new model: re-embed everything
   db.exec(`create virtual table if not exists chunks_vec using vec0(embedding float[${dim}] distance_metric=cosine)`);
-  db.prepare('insert or replace into meta (key, value) values (?, ?)').run('dim', String(dim));
+  db.prepare('insert or replace into meta (key, value) values (?, ?)').run('embedder', id);
   return db;
 }
 

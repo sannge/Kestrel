@@ -1,7 +1,11 @@
-// Turning text into vectors. The default runs offline and is deterministic (word and letter-trigram features hashed
-// into a fixed space), so search works with nothing set up. A real model can be plugged in through any
-// OpenAI-compatible /embeddings endpoint, such as a local Ollama or LM Studio.
+// Turning text into vectors, chosen in Settings: a small model running inside Kestrel (built-in), any
+// OpenAI-compatible /embeddings endpoint such as a local Ollama or LM Studio, or offline word hashing (basic),
+// which is also the fallback when the built-in model isn't installed or can't load.
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import nodePath from 'node:path';
+import { createRequire } from 'node:module';
+import type { EmbedSettings } from '../config/dirs.ts';
 
 export interface Embedder { id: string; dim: number; embed(texts: string[]): Promise<Float32Array[]> }
 
@@ -52,4 +56,56 @@ export class HttpEmbedder implements Embedder {
     const body = (await res.json()) as { data: { embedding: number[]; index: number }[] };
     return body.data.sort((a, b) => a.index - b.index).map((d) => Float32Array.from(d.embedding));
   }
+}
+
+const LOCAL_PKG = '@huggingface/transformers';
+/** bge-small-en-v1.5, quantized ONNX, at a pinned revision. Each file is checked against its SHA-256 before it is saved. */
+export const LOCAL_MODEL = {
+  repo: 'Xenova/bge-small-en-v1.5', rev: 'PIN_REV',
+  files: { 'config.json': 'PIN', 'tokenizer.json': 'PIN', 'tokenizer_config.json': 'PIN', 'onnx/model_quantized.onnx': 'PIN' } as Record<string, string>,
+};
+
+/** Downloads the pinned model files once, refusing any whose checksum differs. Returns the folder they are in. */
+export async function fetchLocalModel(cacheDir: string, get = fetch): Promise<string> {
+  const dir = nodePath.join(cacheDir, ...LOCAL_MODEL.repo.split('/'));
+  for (const [file, sha] of Object.entries(LOCAL_MODEL.files)) {
+    const out = nodePath.join(dir, ...file.split('/'));
+    if (fs.existsSync(out) && sha256(fs.readFileSync(out)) === sha) continue;
+    const res = await get(`https://huggingface.co/${LOCAL_MODEL.repo}/resolve/${LOCAL_MODEL.rev}/${file}`, { signal: AbortSignal.timeout(300_000) });
+    if (!res.ok) throw new Error(`Couldn't download the embedding model (${res.status}).`);
+    const body = Buffer.from(await res.arrayBuffer());
+    if (sha256(body) !== sha) throw new Error(`The downloaded ${file} didn't match its checksum, so it was not used.`);
+    fs.mkdirSync(nodePath.dirname(out), { recursive: true });
+    fs.writeFileSync(`${out}.part`, body); fs.renameSync(`${out}.part`, out);
+  }
+  return dir;
+}
+const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+
+/** bge-small-en-v1.5 (384 numbers) on this computer: notes never leave it. The model loads only from the checked files. */
+export class LocalEmbedder implements Embedder {
+  readonly id = 'local-bge-small-en-v1.5-q8'; readonly dim = 384;
+  readonly #cache: string;
+  #pipe?: Promise<(t: string[], o: object) => Promise<{ tolist(): number[][] }>>;
+  constructor(cacheDir: string) { this.#cache = cacheDir; }
+  static installed(): boolean { try { createRequire(import.meta.url).resolve(LOCAL_PKG); return true; } catch { return false; } }
+  async embed(texts: string[]): Promise<Float32Array[]> {
+    if (!this.#pipe) {
+      this.#pipe = (async () => {
+      await fetchLocalModel(this.#cache);
+      const t = await import(LOCAL_PKG as string);
+      Object.assign(t.env, { allowRemoteModels: false, allowLocalModels: true, localModelPath: this.#cache, useBrowserCache: false, useFSCache: false });
+      return t.pipeline('feature-extraction', LOCAL_MODEL.repo, { dtype: 'q8' });
+      })();
+      this.#pipe.catch(() => (this.#pipe = undefined)); // a failed download is retried next time
+    }
+    const out = await (await this.#pipe)(texts, { pooling: 'cls', normalize: true });
+    return out.tolist().map((v) => Float32Array.from(v));
+  }
+}
+
+export function makeEmbedder(cfg: EmbedSettings, cacheDir: string, key?: string): Embedder {
+  if (cfg.kind === 'endpoint' && cfg.url && cfg.model && cfg.dim) return new HttpEmbedder({ url: cfg.url, model: cfg.model, dim: cfg.dim, key });
+  if (cfg.kind === 'builtin' && LocalEmbedder.installed()) return new LocalEmbedder(cacheDir);
+  return new HashEmbedder();
 }

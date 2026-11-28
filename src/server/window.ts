@@ -1,6 +1,6 @@
 // Opens Kestrel in its own app window: Edge or Chrome in app mode, with a separate profile, so no browser
 // extension or other tab can see the page. Falls back to the default browser if neither is installed.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import nodePath from 'node:path';
 
@@ -12,13 +12,17 @@ function candidates(): string[] {
   return ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge', '/snap/bin/chromium'];
 }
 
-export function openWindow(url: string, profileDir: string): void {
+/** Returns the browser process when Kestrel started one, so it can be closed with Kestrel. */
+export function openWindow(url: string, profileDir: string): ChildProcess | undefined {
   const browser = candidates().find((p) => fs.existsSync(p));
-  const detach = { detached: true, stdio: 'ignore' as const };
-  if (browser) {
-    spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], detach).unref();
-    return;
-  }
+  if (!browser) return void openExternal(url);
+  const child = spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], { detached: true, stdio: 'ignore' });
+  child.unref();
+  return child;
+}
+
+/** Opens a link in the user's default browser (for provider sign-in pages, which need their usual browser). */
+export function openExternal(url: string): void {
   const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-  spawn(cmd, args as string[], detach).unref();
+  spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).unref();
 }

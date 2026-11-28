@@ -1,4 +1,4 @@
-// Kestrel's own safety tests: real files, links and wildcards, plus the places where Kestrel is stricter than Jarvis.
+// Kestrel's own safety tests: real files, links and wildcards, and the cases where it refuses or asks first.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

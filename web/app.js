@@ -1,6 +1,7 @@
 // Kestrel's window: chat in the middle, every step it takes on the right, safety and memory on the left.
 import { markdown } from './md.js';
 import { Voice } from './voice.js';
+import { settings } from './settings.js';
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -70,6 +71,7 @@ function onEvent(e) {
   else if (e.type === 'taint') shield(e);
   else if (e.type === 'status') { endBot(); say('status', e.text); }
   else if (e.type === 'error') { endBot(); say('status', e.message); }
+  else if (e.type === 'login') onLogin(e);
   else if (e.type === 'turn') { busy(e.running); $('#brain-label').textContent = e.brain; }
 }
 
@@ -108,17 +110,7 @@ $('#mem-form').onsubmit = async (ev) => {
   const ol = $('#mem-hits'); ol.replaceChildren(...(hits.length ? hits : [{ heading: 'Nothing found', text: '' }]).map((h) => { const li = el('li'); li.append(el('b', '', h.path ? `${h.path} › ${h.heading}` : h.heading), h.text.slice(0, 220)); return li; }));
 };
 
-const dlg = $('#settings'), form = $('#settings-form');
-$('#open-settings').onclick = () => { form.notesDir.value = state.settings.notesDir; form.model.value = state.settings.model ?? ''; form.anthropic.value = form.gemini.value = ''; dlg.showModal(); };
-dlg.onclose = async () => {
-  if (dlg.returnValue !== 'save') return;
-  try {
-    await api('/api/settings', { notesDir: form.notesDir.value.trim(), model: form.model.value.trim() || undefined });
-    if (form.anthropic.value) await api('/api/key', { name: 'anthropic_api_key', value: form.anthropic.value });
-    if (form.gemini.value) await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value });
-    toast('Saved.'); refresh();
-  } catch (e) { toast(e.message); }
-};
+const onLogin = settings({ $, el, api, toast, getState: () => state, refresh });
 
 const theme = () => document.documentElement.dataset.theme = localStorage.getItem('theme') ?? '';
 $('#theme').onclick = () => { const dark = matchMedia('(prefers-color-scheme: dark)').matches, cur = localStorage.getItem('theme') || (dark ? 'dark' : 'light'); localStorage.setItem('theme', cur === 'dark' ? 'light' : 'dark'); theme(); };

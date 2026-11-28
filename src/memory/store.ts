@@ -14,11 +14,11 @@ const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1)
 export class Memory {
   readonly db: DatabaseSync;
   readonly notes: string;
-  readonly #embedder: Embedder;
+  readonly embedder: Embedder;
   constructor({ dbFile, notesDir, embedder = new HashEmbedder() }: { dbFile: string; notesDir: string; embedder?: Embedder }) {
     fs.mkdirSync(notesDir, { recursive: true });
     fs.mkdirSync(nodePath.dirname(dbFile), { recursive: true });
-    this.notes = notesDir; this.#embedder = embedder; this.db = openDb(dbFile, embedder.dim);
+    this.notes = notesDir; this.embedder = embedder; this.db = openDb(dbFile, embedder);
   }
   close(): void { this.db.close(); }
 
@@ -42,7 +42,7 @@ export class Memory {
   }
 
   async #index(rel: string, text: string, sha: string, mtime: number): Promise<void> {
-    const chunks = chunkMarkdown(text), vectors = await this.#embedder.embed(chunks.map((c) => `${c.heading}\n${c.text}`));
+    const chunks = chunkMarkdown(text), vectors = await this.embedder.embed(chunks.map((c) => `${c.heading}\n${c.text}`));
     tx(this.db, () => {
       this.#drop(rel);
       this.db.prepare('insert into files (path, sha, mtime) values (?, ?, ?)').run(rel, sha, mtime);
@@ -71,7 +71,7 @@ export class Memory {
     const add = (ids: number[]) => ids.forEach((id, r) => ranks.set(id, (ranks.get(id) ?? 0) + 1 / (RRF_K + r + 1)));
     const match = terms.map((t) => `"${t}"`).join(' OR ');
     add((this.db.prepare('select rowid as id from chunks_fts where chunks_fts match ? order by bm25(chunks_fts, 1.0, 0.5) limit 50').all(match) as { id: number }[]).map((r) => r.id));
-    const [qv] = await this.#embedder.embed([query]);
+    const [qv] = await this.embedder.embed([query]);
     add((this.db.prepare('select rowid as id from chunks_vec where embedding match ? and k = 50 order by distance').all(vecBlob(qv!)) as { id: number }[]).map((r) => r.id));
     const top = [...ranks].sort((a, b) => b[1] - a[1]).slice(0, k);
     const get = this.db.prepare('select path, heading, text, line from chunks where id = ?');

@@ -7,23 +7,32 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { App } from '../core/app.ts';
 import { setSecret, getSecret, type SecretName } from '../config/secrets.ts';
-import { saveSettings } from '../config/dirs.ts';
+import { cleanEmbed, saveSettings } from '../config/dirs.ts';
+import { LocalEmbedder } from '../memory/embed.ts';
 import { systemPrompt } from '../brains/brain.ts';
 import { LIVE_WS, liveSetup, mintLiveToken, pickLiveModel } from './live.ts';
 import { verify } from '../audit/log.ts';
+import { accountRoutes } from './accounts.ts';
 
 const WEB = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
-const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'voice.js', 'mic.js', 'icon.svg'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
+const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
 const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml' };
 const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ${new URL(LIVE_WS).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cache-control': 'no-store', 'cross-origin-opener-policy': 'same-origin' };
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
-export interface Started { url: string; openUrl: string; close: () => Promise<void> }
+export interface Started { url: string; openUrl: string; launchKey: string; close: () => Promise<void> }
+/** show: open the window again (asked by a second launch). onIdle: no window has been connected for idleMs. */
+export interface ServerOpts { show?: () => void; onIdle?: () => void; idleMs?: number }
 
-export async function startServer(app: App, port = app.settings.port): Promise<Started> {
-  const token = randomBytes(32).toString('base64url');
-  const clients = new Set<http.ServerResponse>();
+export async function startServer(app: App, port = app.settings.port, opts: ServerOpts = {}): Promise<Started> {
+  const token = randomBytes(32).toString('base64url'), launchKey = randomBytes(32).toString('base64url');
+  const clients = new Set<http.ServerResponse>(), accounts = accountRoutes(app);
+  let idle: NodeJS.Timeout | undefined;
+  const idleMs = opts.idleMs ?? 15_000;
+  // The first window gets longer to connect (a cold browser start), so a launch whose window never appears still ends.
+  const watch = (ms = idleMs) => { clearTimeout(idle); if (!clients.size && opts.onIdle) idle = setTimeout(() => !clients.size && opts.onIdle!(), ms); };
+  watch(idleMs * 8);
   app.on((e) => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); });
   let origin = '';
 
@@ -33,6 +42,10 @@ export async function startServer(app: App, port = app.settings.port): Promise<S
       const url = new URL(req.url ?? '/', origin);
       if (req.headers.host !== new URL(origin).host && req.headers.host !== `localhost:${new URL(origin).port}`) return send(421, { error: 'wrong host' });
       if (url.pathname === '/mcp') return void app.bridge.handle(req, res, req.method === 'POST' ? await body(req) : undefined);
+      if (url.pathname === '/api/show' && req.method === 'POST') {
+        if (!same(String(req.headers['x-kestrel-launch'] ?? ''), launchKey)) return send(403, { error: 'bad key' });
+        opts.show?.(); return send(200);
+      }
       if (url.pathname === '/open') {
         if (!same(url.searchParams.get('t') ?? '', token)) return send(403, { error: 'bad link' });
         res.writeHead(302, { ...HEADERS, location: '/', 'set-cookie': `kestrel=${token}; HttpOnly; SameSite=Strict; Path=/` }).end(); return;
@@ -42,10 +55,10 @@ export async function startServer(app: App, port = app.settings.port): Promise<S
       if (req.method === 'GET' && STATIC[url.pathname]) { const f = STATIC[url.pathname]!; return send(200, fs.readFileSync(nodePath.join(WEB, f), 'utf8'), TYPES[f.split('.').pop()!]); }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', connection: 'keep-alive' }).write(': hi\n\n');
-        clients.add(res); req.on('close', () => clients.delete(res)); return;
+        clients.add(res); watch(); req.on('close', () => { clients.delete(res); watch(); }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, state(app));
-      if (req.method === 'GET' && url.pathname === '/api/memory') { await app.memory.sync(); return send(200, await app.memory.search(url.searchParams.get('q') ?? '', 8)); }
+      if (req.method === 'GET' && url.pathname === '/api/memory') { await app.syncMemory(); return send(200, await app.memory.search(url.searchParams.get('q') ?? '', 8)); }
       if (req.method !== 'POST' || req.headers.origin !== origin) return send(405, { error: 'not allowed' });
       const b = (await body(req)) as Record<string, any>;
       switch (url.pathname) {
@@ -54,8 +67,14 @@ export async function startServer(app: App, port = app.settings.port): Promise<S
         case '/api/new': app.reset(); return send(200);
         case '/api/approve': return send(app.session.approvals.answer(String(b.id), String(b.key), b.yes === true) ? 200 : 410);
         case '/api/brain': if (!['claude', 'chatgpt', 'api'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
-        case '/api/settings': Object.assign(app.settings, pick(b, ['notesDir', 'model', 'voice'])); saveSettings(app.settings, app.dir); return send(200, state(app));
-        case '/api/key': if (!['anthropic_api_key', 'gemini_api_key'].includes(b.name)) return send(400); setSecret(b.name as SecretName, String(b.value ?? '').trim()); return send(200, state(app));
+        case '/api/settings': {
+          const was = JSON.stringify([app.settings.notesDir, app.settings.embed]);
+          Object.assign(app.settings, pick(b, ['notesDir', 'model', 'voice']), b.embed ? { embed: cleanEmbed(b.embed) } : {});
+          saveSettings(app.settings, app.dir);
+          if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
+          return send(200, state(app));
+        }
+        case '/api/key': if (!['anthropic_api_key', 'gemini_api_key', 'embed_api_key'].includes(b.name)) return send(400); setSecret(b.name as SecretName, String(b.value ?? '').trim()); return send(200, state(app));
         case '/api/live/start': {
           const key = getSecret('gemini_api_key') ?? process.env.GEMINI_API_KEY;
           if (!key) return send(400, { error: 'Add a Gemini API key in Settings to use voice mode.' });
@@ -63,6 +82,8 @@ export async function startServer(app: App, port = app.settings.port): Promise<S
           app.session.newTurn();
           return send(200, { url: `${LIVE_WS}?access_token=${encodeURIComponent(await mintLiveToken(key, setup))}`, setup });
         }
+        case '/api/accounts': case '/api/accounts/login': case '/api/accounts/open': case '/api/accounts/code': case '/api/accounts/cancel': case '/api/accounts/logout': case '/api/accounts/test': case '/api/accounts/embed-test':
+          return send(...(await accounts(url.pathname, b)));
         case '/api/live/tool': return send(200, await app.session.call(String(b.name), b.args ?? {}));
         default: return send(404, { error: 'not found' });
       }
@@ -74,7 +95,7 @@ export async function startServer(app: App, port = app.settings.port): Promise<S
     server.listen(port, '127.0.0.1', resolve);
   });
   origin = app.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  return { url: origin, openUrl: `${origin}/open?t=${token}`, close: () => new Promise((r) => { for (const c of clients) c.end(); server.close(() => r()); }) };
+  return { url: origin, openUrl: `${origin}/open?t=${token}`, launchKey, close: () => new Promise((r) => { clearTimeout(idle); for (const c of clients) c.end(); server.close(() => r()); }) };
 }
 
 function state(app: App) {
@@ -82,7 +103,7 @@ function state(app: App) {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
     brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }],
-    platform: process.platform,
+    platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(),
   };
 }
 const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
