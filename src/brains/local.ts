@@ -1,6 +1,7 @@
 // A model on this computer, through Ollama, LM Studio, llama.cpp or any OpenAI-compatible server: nothing leaves
 // the computer. It needs a model that can call tools; one that can see pictures gets the screen and images too.
 // It never falls back to a cloud model on its own, since the point of choosing it is that nothing goes out.
+// Gemini speaks the same format, so the Gemini brain is this class pointed at Google with the user's free key.
 import { MAX_STEPS, type Session } from '../core/session.ts';
 import { jsonSchema } from '../tools/index.ts';
 import { systemPrompt, type Brain } from './brain.ts';
@@ -10,6 +11,8 @@ type Call = { id: string; type: 'function'; function: { name: string; arguments:
 type Msg = { role: 'user' | 'assistant' | 'tool'; content: string | Part[] | null; tool_calls?: Call[]; tool_call_id?: string };
 export interface LocalSettings { url: string; model: string }
 export const LOCAL_DEFAULT: LocalSettings = { url: 'http://127.0.0.1:11434/v1', model: 'qwen3' };
+export const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+type Opts = LocalSettings & { key?: string; fetcher?: typeof fetch; gemini?: boolean };
 
 /** The lines of a server-sent event stream, as JSON. */
 async function* events(body: AsyncIterable<Uint8Array>) {
@@ -25,24 +28,28 @@ async function* events(body: AsyncIterable<Uint8Array>) {
 }
 
 export class LocalBrain implements Brain {
-  readonly id = 'local'; readonly label: string;
-  readonly #o: LocalSettings & { key?: string; fetcher?: typeof fetch };
+  readonly id: 'local' | 'gemini'; readonly label: string;
+  readonly #o: Opts; readonly #who: string;
   #messages: Msg[] = [];
-  constructor(o: LocalSettings & { key?: string; fetcher?: typeof fetch }) { this.#o = o; this.label = `On this computer (${o.model})`; }
+  constructor(o: Opts) {
+    this.#o = o; this.id = o.gemini ? 'gemini' : 'local';
+    this.label = o.gemini ? `Gemini (${o.model})` : `On this computer (${o.model})`; this.#who = o.gemini ? 'Gemini' : 'The model on this computer';
+  }
   reset() { this.#messages = []; }
   save() { return this.#messages.map((m) => (Array.isArray(m.content) ? { ...m, content: m.content.map((p) => (p.type === 'image_url' ? { type: 'text' as const, text: '[a picture, not kept after a restart]' } : p)) } : m)); }
   restore(m: unknown) { if (Array.isArray(m)) this.#messages = m as Msg[]; }
 
   async turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
     const { url, model, key, fetcher = fetch } = this.#o, messages = this.#messages;
+    if (this.#o.gemini && !key) throw new Error('Save a Gemini key in Settings first. It is free from Google AI Studio.');
     const tools = [...s.tools.values()].map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: jsonSchema(t) } }));
     messages.push({ role: 'user', content: text });
     for (let step = 0; step <= MAX_STEPS; step++) {
       const res = await fetcher(`${url.replace(/\/$/, '')}/chat/completions`, {
         method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model, stream: true, tools, messages: [{ role: 'system', content: systemPrompt(s) }, ...messages] }),
-      }).catch((e: Error) => { if (signal.aborted) throw e; throw new Error(`The model on this computer didn't answer at ${url} (${e.message}). Is Ollama or LM Studio running?`); });
-      if (!res.ok || !res.body) throw new Error(`The model on this computer said ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      }).catch((e: Error) => { if (signal.aborted) throw e; throw new Error(`${this.#who} didn't answer at ${url} (${e.message}).${this.#o.gemini ? '' : ' Is Ollama or LM Studio running?'}`); });
+      if (!res.ok || !res.body) throw new Error(`${this.#who} said ${res.status}: ${(await res.text()).slice(0, 300)}`);
       let content = ''; const calls: Call[] = [];
       for await (const d of events(res.body as unknown as AsyncIterable<Uint8Array>)) {
         const delta = d?.choices?.[0]?.delta ?? {};

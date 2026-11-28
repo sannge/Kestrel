@@ -11,7 +11,7 @@ import type { Brain } from '../brains/brain.ts';
 import { ApiBrain } from '../brains/api.ts';
 import { ClaudeBrain } from '../brains/claude.ts';
 import { CodexBrain } from '../brains/codex.ts';
-import { LOCAL_DEFAULT, LocalBrain } from '../brains/local.ts';
+import { GEMINI_URL, LOCAL_DEFAULT, LocalBrain } from '../brains/local.ts';
 import { McpBridge } from '../brains/mcp.ts';
 import { TOOLS } from '../tools/index.ts';
 import { ToolServers } from '../tools/servers.ts';
@@ -72,7 +72,8 @@ export class App {
     }
   }
   #newSession(): Session {
-    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, jobs: this.jobs, screen: this.screen, readOnly: this.settings.readOnly, tools: [...TOOLS, ...(this.screen.installed ? SCREEN_TOOLS : []), ...this.servers.tools] });
+    // The notes' _raw folder is source material, kept as it came: always read-only, whatever Settings say.
+    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, jobs: this.jobs, screen: this.screen, readOnly: [...this.settings.readOnly, nodePath.join(this.settings.notesDir, '_raw')], tools: [...TOOLS, ...(this.screen.installed ? SCREEN_TOOLS : []), ...this.servers.tools] });
     s.on('event', (e) => this.emit(e));
     return s;
   }
@@ -88,6 +89,7 @@ export class App {
     if (b) return b;
     if (id === 'claude') b = new ClaudeBrain({ model: this.settings.model });
     else if (id === 'local') b = new LocalBrain({ ...(this.settings.local ?? LOCAL_DEFAULT), key: getSecret('local_api_key') ?? undefined });
+    else if (id === 'gemini') b = new LocalBrain({ url: GEMINI_URL, model: /^gemini/.test(this.settings.model ?? '') ? this.settings.model! : 'gemini-flash-latest', key: getSecret('gemini_api_key') ?? undefined, gemini: true });
     else if (id === 'chatgpt') b = new CodexBrain({ bridge: this.bridge, url: () => `${this.url}/mcp` });
     else {
       const apiKey = getSecret('anthropic_api_key') ?? process.env.ANTHROPIC_API_KEY;

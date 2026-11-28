@@ -12,7 +12,7 @@ import { Memory } from '../src/memory/store.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
 import { Audit } from '../src/audit/log.ts';
 import { ApiBrain } from '../src/brains/api.ts';
-import { LocalBrain } from '../src/brains/local.ts';
+import { GEMINI_URL, LocalBrain } from '../src/brains/local.ts';
 import { localTest } from '../src/server/accounts.ts';
 import { onlyKestrel, subscriptionEnv } from '../src/brains/claude.ts';
 import { codexArgs, otherMcpServers } from '../src/brains/codex.ts';
@@ -66,6 +66,8 @@ test('Local brain: streamed tool calls go through the session, and a dead server
   assert.equal(events.filter((e) => e.type === 'text').map((e: any) => e.text).join(' '), 'Looking. Done.');
   const dead = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
   await assert.rejects(new LocalBrain({ url: 'http://127.0.0.1:1/v1', model: 'm', fetcher: dead }).turn('hi', s, new AbortController().signal), /didn't answer at http:\/\/127\.0\.0\.1:1\/v1.*Ollama/);
+  const gem = new LocalBrain({ url: GEMINI_URL, model: 'gemini-flash-latest', gemini: true, fetcher: dead });
+  assert.equal(gem.id, 'gemini'); await assert.rejects(gem.turn('hi', s, new AbortController().signal), /Save a Gemini key/);
   const models = (async () => Response.json({ data: [{ id: 'qwen3:latest' }, { id: 'llava' }] })) as typeof fetch;
   assert.equal((await localTest({ local: { url: 'http://h/v1', model: 'qwen3' } }, models)).ok, true);
   assert.match((await localTest({ local: { url: 'http://h/v1', model: 'gemma' } }, models)).text, /No model named gemma.*llava/);

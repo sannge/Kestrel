@@ -79,7 +79,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         case '/api/talk': if (!app.talk) return send(400, { error: 'Talking on this computer needs the Mac or Windows app.' }); void app.talk.toggle(); return send(200);
         case '/api/new': app.reset(); return send(200);
         case '/api/approve': return send(app.session.approvals.answer(String(b.id), String(b.key), b.yes === true) ? 200 : 410);
-        case '/api/brain': if (!['claude', 'chatgpt', 'api', 'local'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
+        case '/api/brain': if (!['claude', 'chatgpt', 'api', 'local', 'gemini'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
         case '/api/settings': {
           const was = JSON.stringify([app.settings.notesDir, app.settings.embed]);
           const notesDir = b.notesDir === undefined ? app.settings.notesDir : cleanNotesDir(b.notesDir, app.home);
@@ -94,7 +94,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
           return send(200, state(app));
         }
-        case '/api/key': if (!isSecretName(b.name)) return send(400); setSecret(b.name, String(b.value ?? '').trim()); if (b.name === 'anthropic_api_key' || b.name === 'local_api_key') app.forgetBrains(); return send(200, state(app));
+        case '/api/key': if (!isSecretName(b.name)) return send(400); setSecret(b.name, String(b.value ?? '').trim()); if (['anthropic_api_key', 'gemini_api_key', 'local_api_key'].includes(b.name)) app.forgetBrains(); return send(200, state(app));
         case '/api/live/start': {
           const key = getSecret('gemini_api_key') ?? process.env.GEMINI_API_KEY;
           if (!key) return send(400, { error: 'Add a Gemini API key in Settings to use voice mode.' });
@@ -128,7 +128,7 @@ function state(app: App) {
   return {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
-    brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }, { id: 'local', label: 'Local model', note: 'on this computer' }],
+    brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }, { id: 'gemini', label: 'Gemini', note: 'free key' }, { id: 'local', label: 'Local model', note: 'on this computer' }],
     servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(), localTalk: !!app.talk,
   };
 }

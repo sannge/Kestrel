@@ -83,3 +83,12 @@ test('open at login starts this copy in the background, through Kestrel.app on a
     setOpenAtLogin(false, 'darwin', home); assert.equal(openAtLogin('darwin', home), false);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('the notes keep _raw read-only: nothing writes there, even with nothing set in Settings', async (t) => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-raw-')), notes = nodePath.join(dir, 'notes');
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: notes }));
+  const app = new App(dir); t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const r = await app.session.call('write_file', { path: nodePath.join(notes, '_raw', 'a.md'), content: 'x' }, new AbortController().signal);
+  assert.equal(r.ok, false); assert.match(r.text, /read-only/);
+  assert.equal(fs.existsSync(nodePath.join(notes, '_raw', 'a.md')), false);
+});

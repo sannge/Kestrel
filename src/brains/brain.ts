@@ -5,7 +5,7 @@ import type { CallResult, Session } from '../core/session.ts';
 import { notesContext } from '../tools/skills.ts';
 
 export interface Brain {
-  readonly id: 'api' | 'claude' | 'chatgpt' | 'local';
+  readonly id: 'api' | 'claude' | 'chatgpt' | 'local' | 'gemini';
   readonly label: string;
   /** Runs one user message to the end, streaming text and tool steps out through the session's events. */
   turn(text: string, session: Session, signal: AbortSignal): Promise<void>;
