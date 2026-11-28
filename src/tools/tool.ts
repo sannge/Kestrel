@@ -2,10 +2,11 @@
 import type { z } from 'zod';
 import type { Effect, Taint, Verdict } from '../safety/index.ts';
 import type { Memory } from '../memory/store.ts';
+import type { Jobs } from '../core/jobs.ts';
 
 export interface ToolCtx {
   home: string; cwd: string; win: boolean; readOnly: string[]; own: string | null;
-  memory: Memory; taint: Taint; signal: AbortSignal;
+  memory: Memory; taint: Taint; signal: AbortSignal; jobs?: Jobs;
 }
 export interface Tool<S extends z.ZodObject = z.ZodObject> {
   name: string; description: string; schema: S; effect: Effect;

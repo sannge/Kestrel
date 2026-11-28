@@ -33,12 +33,13 @@ test('API brain: tool steps go through the session, and a cut-off tool input is 
     { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] },
   ];
   const sent: any[] = [];
-  const client: any = { messages: { stream: (req: any) => { sent.push(structuredClone(req)); const r = replies.shift(); return { on: (_: string, f: (t: string) => void) => r.content.filter((b: any) => b.type === 'text').forEach((b: any) => f(b.text)), finalMessage: async () => r }; } } };
+  const client: any = { beta: { messages: { stream: (req: any) => { sent.push(structuredClone(req)); const r = replies.shift(); return { on: (_: string, f: (t: string) => void) => r.content.filter((b: any) => b.type === 'text').forEach((b: any) => f(b.text)), finalMessage: async () => r }; } } } };
   await new ApiBrain({ client }).turn('show my ssh key', s, new AbortController().signal);
   assert.equal(sent.length, 3);
   assert.equal(sent[0].model, 'claude-opus-5-5');
   assert.deepEqual(sent[0].thinking, { type: 'adaptive' });
   assert.ok(sent[0].tools.every((x: any) => x.eager_input_streaming === true && x.input_schema.type === 'object'));
+  assert.deepEqual([sent[0].betas, sent[0].context_management], [['compact-2026-01-12'], { edits: [{ type: 'compact_20260112' }] }], 'long chats fold server-side');
   const r1 = sent[1].messages.at(-1).content[0], r2 = sent[2].messages.at(-1).content[0];
   assert.match(r1.content, /^Blocked/); assert.equal(r1.is_error, true);
   assert.match(r2.content, /cut off/);

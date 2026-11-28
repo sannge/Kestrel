@@ -116,3 +116,38 @@ test('voice can carry a long talk on in a new connection', async () => {
   assert.deepEqual(liveSetup('m', 's', [], 'h1').sessionResumption, { handle: 'h1' });
   assert.ok(liveSetup('m', 's', []).contextWindowCompression.slidingWindow);
 });
+
+test('reminders and scheduled tasks: times, repeats, late runs and the yes a task needs', async (t) => {
+  const { Jobs, nextAfter } = await import('../src/core/jobs.ts');
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-jobs-')), file = nodePath.join(dir, 'jobs.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const now = new Date('2026-11-27T10:00:00'), jobs = new Jobs(file);
+  assert.throws(() => jobs.add('remind', 'x', '2026-11-27T09:00', undefined, now), /already passed/);
+  assert.throws(() => jobs.add('remind', 'x', 'tomorrow-ish', undefined, now), /can read/);
+  const once = jobs.add('remind', 'call Mom', '2026-11-27T11:00', undefined, now);
+  const daily = jobs.add('task', 'morning brief', '2026-11-27T08:00', 'weekday', now);
+  assert.equal(new Date(daily.at).getTime(), new Date('2026-11-30T08:00:00').getTime(), 'a weekday repeat skips the weekend (27th is a Friday)');
+  assert.equal(nextAfter(new Date('2026-11-27T08:00:00'), 'week', now).getDate(), 4);
+  assert.deepEqual(jobs.due(new Date('2026-11-27T11:00:30')).map((d) => [d.job.text, d.late]), [['call Mom', false]]);
+  assert.equal(jobs.list.some((j) => j.id === once.id), false, 'a one-off leaves the list');
+  assert.deepEqual(jobs.due(new Date('2026-11-30T16:00:00')), [], 'a task missed by hours is skipped');
+  assert.equal(new Date(new Jobs(file).list[0]!.at).getDate(), 1, 'and moves on to the next weekday, saved');
+
+  const { s, asked } = setup(t, false);
+  assert.match((await s.call('remind_me', { text: 'xy', at: '2030-01-01T09:00' })).text, /not available/, 'no schedule, no reminders');
+  const sched = setup(t, true);
+  const s2 = new Session({ home: sched.home, memory: sched.memory, audit: new Audit(nodePath.join(sched.home, '.k', 'a2.jsonl')), jobs, approvalTimeoutMs: 300 });
+  const asked2: string[] = []; s2.on('event', (e) => { if (e.type === 'approval') { asked2.push(e.request.reason); s2.approvals.answer(e.request.id, e.request.key, true); } });
+  assert.match((await s2.call('remind_me', { text: 'stretch', at: '2030-01-01T09:00', every: 'day' })).text, /^Set .*stretch.*every day/);
+  assert.equal(asked2.length, 0, 'a reminder only tells the user, so it runs straight away');
+  assert.match((await s2.call('schedule_task', { task: 'summarise my inbox notes', at: '2030-01-01T08:00', every: 'day' })).text, /^Scheduled/);
+  assert.match(asked2[0]!, /on its own.*won't run then/);
+  s2.unattended = true;
+  fs.writeFileSync(nodePath.join(sched.home, 'a.txt'), 'old');
+  assert.match((await s2.call('write_file', { path: '~/a.txt', content: 'new', mode: 'replace' })).text, /scheduled run with nobody there/);
+  assert.equal(fs.readFileSync(nodePath.join(sched.home, 'a.txt'), 'utf8'), 'old', 'a scheduled run never gets a yes');
+  assert.equal(asked2.length, 1);
+  const id = /^(\w{8}):/m.exec((await s2.call('list_schedule', {})).text)?.[1];
+  assert.match((await s2.call('cancel_schedule', { id: id! })).text, /^Cancelled/);
+  void s; void asked;
+});

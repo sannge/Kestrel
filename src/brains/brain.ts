@@ -11,6 +11,9 @@ export interface Brain {
   turn(text: string, session: Session, signal: AbortSignal): Promise<void>;
   /** Forgets the conversation (a new chat). */
   reset(): void;
+  /** Where the conversation is, to carry on after a restart (a session id, or the messages). */
+  save(): unknown;
+  restore(state: unknown): void;
 }
 
 /** The notes part (AGENTS.md and the skills list) is read fresh, so a skill saved a minute ago is offered. */

@@ -16,7 +16,7 @@ const announce = (text) => { $('#sr').textContent = ''; requestAnimationFrame(()
 const toast = (text) => { const t = el('button', 'toast', text); t.title = 'Dismiss'; t.onclick = () => t.remove(); $('#toasts').append(t); setTimeout(() => t.matches(':hover, :focus') || t.remove(), 8000); };
 const log = $('#log'), input = $('#input'), hello = $('#hello');
 const openSettings = () => $('#open-settings').click();
-let state = null, bot = null, botText = '', frame = 0, heard = null;
+let state = null, bot = null, botText = '', frame = 0, heard = null, restored = false;
 const steps = new Map();
 
 const scroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight; };
@@ -34,11 +34,18 @@ function botBubble() {
   bot.append(who, body); log.append(bot); botText = '';
   return bot;
 }
+const render = () => { cancelAnimationFrame(frame); frame = 0; if (bot) bot.querySelector('.body').innerHTML = markdown(botText); };
 function addText(t) {
   botBubble(); botText += t;
-  if (!frame) frame = requestAnimationFrame(() => { frame = 0; bot.querySelector('.body').innerHTML = markdown(botText); scroll(); });
+  if (!frame) frame = requestAnimationFrame(() => { render(); scroll(); });
 }
-function endBot() { bot?.querySelector('.body').classList.remove('typing'); if (bot && !botText.trim()) bot.remove(); else if (bot) announce(botText); bot = null; }
+/** Ends the reply bubble, drawing the last of its text first (a step can arrive before the next frame). */
+function endBot(quiet = false) {
+  if (!bot) return;
+  render(); bot.querySelector('.body').classList.remove('typing');
+  if (!botText.trim()) bot.remove(); else if (!quiet) announce(botText);
+  bot = null;
+}
 
 const summary = (args) => { const v = Object.values(args ?? {}).find((x) => typeof x === 'string') ?? ''; return v.length > 90 ? `${v.slice(0, 90)}…` : v; };
 function step(e) {
@@ -91,8 +98,15 @@ function onEvent(e) {
   else if (e.type === 'turn') { busy(e.running); if (e.brain) $('#brain-label').textContent = e.brain; }
 }
 
+/** After a restart (or a reload), the chat so far comes back as it was. */
+async function restore() {
+  restored = true; if (log.querySelector('.msg, .ask')) return;
+  for (const l of await api('/api/history').catch(() => [])) { if (l.who === 'user') say('user', l.text); else { botBubble(); botText = l.text; endBot(true); } }
+  log.scrollTop = log.scrollHeight;
+}
 async function refresh() {
   state = await api('/api/state');
+  if (!restored) await restore();
   $('#brain-label').textContent = state.brains.find((b) => b.id === state.brain)?.label ?? '';
   shield(); busy(state.running);
   for (const r of state.approvals) if (!document.getElementById(`ask-${r.id}`)) approval(r); // a reload keeps what waits for you

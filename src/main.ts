@@ -47,9 +47,12 @@ if (cmd === 'audit') {
   const quit = async () => { if (quitting) return; quitting = true; forget(); browser?.kill(); app.close(); await srv.close(); process.exit(0); };
   // A later window joins the first browser process and its own process exits at once, so keep the first one to close on quit.
   const show = () => { const b = openWindow(srv.openUrl, nodePath.join(app.dir, 'window')); if (!browser || browser.exitCode !== null) browser = b; };
-  const srv = await startServer(app, undefined, cmd === '--no-open' ? {} : { show, onIdle: () => void quit() });
+  // With reminders or tasks waiting, closing the window leaves Kestrel running in the background to deliver them.
+  const idle = () => { if (!app.jobs.list.length) void quit(); };
+  const srv = await startServer(app, undefined, cmd === '--no-open' ? {} : { show, onIdle: idle });
   const forget = writeInstance(app.dir, { port: Number(new URL(srv.url).port), pid: process.pid, key: srv.launchKey });
   await Promise.all([app.syncMemory().catch(() => {}), app.startServers().catch((e) => console.error('[kestrel] tool servers:', e))]);
+  app.startJobs();
   console.log(`Kestrel is running at ${srv.url}  (brain: ${app.settings.brain}, notes: ${app.settings.notesDir})`);
   if (cmd === '--no-open') console.log(`Open this link to start: ${srv.openUrl}`);
   else show();

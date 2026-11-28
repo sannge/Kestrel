@@ -62,6 +62,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         clients.add(res); watch(); req.on('close', () => { clients.delete(res); watch(); }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, state(app));
+      if (req.method === 'GET' && url.pathname === '/api/history') return send(200, app.history.slice(-200));
       if (req.method === 'GET' && url.pathname === '/api/memory') { await app.syncMemory(); return send(200, await app.memory.search(url.searchParams.get('q') ?? '', 8)); }
       if (req.method !== 'POST' || req.headers.origin !== origin) return send(405, { error: 'not allowed' });
       const b = (await body(req)) as Record<string, any>;

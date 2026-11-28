@@ -17,6 +17,8 @@ export class ClaudeBrain implements Brain {
   #resume?: string;
   constructor({ model }: { model?: string } = {}) { this.#model = model; }
   reset() { this.#resume = undefined; }
+  save() { return this.#resume; }
+  restore(id: unknown) { if (typeof id === 'string') this.#resume = id; }
 
   async turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
     const server = createSdkMcpServer({

@@ -14,6 +14,9 @@ import { CodexBrain } from '../brains/codex.ts';
 import { McpBridge } from '../brains/mcp.ts';
 import { TOOLS } from '../tools/index.ts';
 import { ToolServers } from '../tools/servers.ts';
+import { Jobs } from './jobs.ts';
+import { notify } from './notify.ts';
+import { forgetChat, loadChat, saveChat, type Line, type SavedChat } from './chat.ts';
 import type { LoginEvent } from '../brains/accounts.ts';
 
 export type AppEvent = KEvent | { type: 'turn'; running: boolean; brain: string } | { type: 'error'; message: string } | ({ type: 'login' } & Omit<LoginEvent, 'url'>);
@@ -22,8 +25,10 @@ export class App {
   readonly dir: string; readonly home = os.homedir();
   readonly settings: Settings; memory: Memory; readonly audit: Audit; readonly bridge = new McpBridge();
   session: Session; url = '';
-  readonly servers: ToolServers;
+  readonly servers: ToolServers; readonly jobs: Jobs;
+  #timer?: NodeJS.Timeout; #queue: string[] = [];
   #brains = new Map<string, Brain>(); #turn: AbortController | null = null;
+  history: Line[] = []; #saved: SavedChat | null; readonly #chatFile: string;
   #listeners = new Set<(e: AppEvent) => void>();
 
   constructor(dir = dataDir()) {
@@ -31,7 +36,11 @@ export class App {
     this.memory = this.#openMemory();
     this.audit = new Audit(nodePath.join(dir, 'audit.jsonl'));
     this.servers = new ToolServers(nodePath.join(dir, 'mcp.json'));
+    this.jobs = new Jobs(nodePath.join(dir, 'jobs.json'));
+    this.#chatFile = nodePath.join(dir, 'chat.json');
+    this.#saved = loadChat(this.#chatFile);
     this.session = this.#newSession();
+    if (this.#saved) { this.history = this.#saved.history; this.session.taint.restore(this.#saved.taint); }
   }
   #openMemory(embedder = makeEmbedder(this.settings.embed, nodePath.join(this.dir, 'models'), getSecret('embed_api_key') ?? undefined)): Memory {
     return new Memory({ dbFile: nodePath.join(this.dir, 'memory.db'), notesDir: this.settings.notesDir, embedder });
@@ -58,12 +67,15 @@ export class App {
     }
   }
   #newSession(): Session {
-    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, readOnly: this.settings.readOnly, tools: [...TOOLS, ...this.servers.tools] });
+    const s = new Session({ home: this.home, memory: this.memory, audit: this.audit, jobs: this.jobs, readOnly: this.settings.readOnly, tools: [...TOOLS, ...this.servers.tools] });
     s.on('event', (e) => this.emit(e));
     return s;
   }
   on(f: (e: AppEvent) => void) { this.#listeners.add(f); return () => this.#listeners.delete(f); }
-  emit(e: AppEvent) { for (const f of this.#listeners) f(e); }
+  emit(e: AppEvent) {
+    if (e.type === 'text') { const last = this.history.at(-1); if (last?.who === 'bot') last.text += e.text; else this.history.push({ who: 'bot', text: e.text }); }
+    for (const f of this.#listeners) f(e);
+  }
   get running() { return this.#turn !== null; }
 
   brain(id = this.settings.brain): Brain {
@@ -76,6 +88,7 @@ export class App {
       if (!apiKey) throw new Error('No Anthropic API key saved yet. Add one in Settings, or switch to your Claude subscription.');
       b = new ApiBrain({ apiKey, model: this.settings.model });
     }
+    if (this.#saved?.brain === id) b.restore(this.#saved.state); // carry on where the last run left off
     this.#brains.set(id, b);
     return b;
   }
@@ -83,25 +96,40 @@ export class App {
   forgetBrains() { if (!this.#turn) { for (const b of this.#brains.values()) b.reset(); this.#brains.clear(); } }
   setBrain(id: Settings['brain']) { this.settings.brain = id; saveSettings(this.settings, this.dir); }
 
+  /** Checks for due reminders and tasks every 20 seconds while Kestrel runs (and once at start, for any it missed). */
+  startJobs(everyMs = 20_000): void { this.tick(); this.#timer = setInterval(() => this.tick(), everyMs); this.#timer.unref(); }
+  tick(now = new Date()): void {
+    for (const { job, late } of this.jobs.due(now)) {
+      if (job.kind === 'remind') { const text = `Reminder${late ? ' (missed while Kestrel was closed)' : ''}: ${job.text}`; this.emit({ type: 'status', text }); notify(text); }
+      else this.#queue.push(job.text);
+    }
+    const task = !this.#turn && this.#queue.shift();
+    if (task) void this.send(`Scheduled task: ${task}`, { unattended: true }).then(() => notify(`Finished: ${task.slice(0, 120)}`));
+  }
+
   /** Runs one message. A second message while one is running is refused rather than queued. */
-  async send(text: string): Promise<void> {
+  async send(text: string, { unattended = false } = {}): Promise<void> {
     if (this.#turn) throw new Error('Still working on the last message.');
     const turn = (this.#turn = new AbortController());
     let label = '';
     try { // brain() can throw (no API key yet): that must still reach the window as an error, not vanish.
       const b = this.brain(); label = b.label;
-      this.session.newTurn();
+      this.session.newTurn(); this.session.unattended = unattended; this.history.push({ who: 'user', text });
       this.audit.write({ kind: 'turn', note: `${b.id}: ${text.slice(0, 200)}` });
       this.emit({ type: 'turn', running: true, brain: label });
       await b.turn(text, this.session, turn.signal);
     } catch (e) { if (!turn.signal.aborted) this.emit({ type: 'error', message: (e as Error).message }); }
-    finally { this.#turn = null; this.emit({ type: 'turn', running: false, brain: label }); }
+    finally {
+      this.#turn = null; this.session.unattended = false; this.emit({ type: 'turn', running: false, brain: label });
+      const b = this.#brains.get(this.settings.brain);
+      if (b) { this.#saved = { v: 1, brain: b.id, state: b.save(), history: this.history, taint: this.session.taint.state }; try { saveChat(this.#chatFile, this.#saved); } catch (e) { console.error('[kestrel] chat not saved:', (e as Error).message); } }
+    }
   }
   /** Voice mode's tool calls: Stop and New chat end them, as they end a typed turn. */
   live: { session: Session; stop: AbortController } | null = null;
   stop() { this.#turn?.abort(); this.live?.stop.abort(); this.live = null; this.session.approvals.cancelAll(); }
   /** A new chat: the brains forget, and the taint starts clean because nothing is in the conversation any more. */
-  reset() { this.stop(); for (const b of this.#brains.values()) b.reset(); this.session = this.#newSession(); this.emit({ type: 'taint', private: [], untrusted: [] }); }
+  reset() { this.stop(); for (const b of this.#brains.values()) b.reset(); this.session = this.#newSession(); this.history = []; this.#saved = null; forgetChat(this.#chatFile); this.emit({ type: 'taint', private: [], untrusted: [] }); }
   /** Connects the user's tool servers (mcp.json). Their tools join this chat once no message is running. */
   async startServers(): Promise<void> {
     await this.servers.start();
@@ -109,5 +137,5 @@ export class App {
     const bad = this.servers.status.filter((s) => !s.ok);
     if (bad.length) this.emit({ type: 'status', text: `Tool server ${bad.map((s) => `${s.name}: ${s.error}`).join('; ')}` });
   }
-  close() { this.stop(); this.memory.close(); void this.servers.close(); }
+  close() { clearInterval(this.#timer); this.stop(); this.memory.close(); void this.servers.close(); }
 }
