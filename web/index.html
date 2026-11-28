@@ -60,8 +60,13 @@
     <fieldset>
       <legend>Thinking</legend>
       <label>Thinks with
-        <select name="brain"><option value="claude">Claude subscription</option><option value="chatgpt">ChatGPT subscription</option><option value="api">Claude API key (pay as you go)</option></select>
+        <select name="brain"><option value="claude">Claude subscription</option><option value="chatgpt">ChatGPT subscription</option><option value="api">Claude API key (pay as you go)</option><option value="local">A model on this computer (Ollama, LM Studio)</option></select>
       </label>
+      <div id="local-set" class="grid2 hidden">
+        <label>Server address<input name="localUrl" autocomplete="off" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label>Model <span class="muted">one that can use tools</span><input name="localModel" autocomplete="off" placeholder="qwen3"></label>
+      </div>
+      <div class="row hidden" id="local-row"><button type="button" class="ghost" id="local-test" aria-label="Test the model on this computer">Test</button><span class="small muted" id="local-msg" role="status">With a server on this computer, nothing you say leaves it. Kestrel never switches to a cloud model by itself.</span></div>
       <div class="grid2">
         <label>Model <span class="muted">blank for the default</span><input name="model" autocomplete="off" placeholder="claude-opus-5-5"></label>
         <label>Anthropic API key <span class="tag" id="k-anthropic"></span><input name="anthropic" type="password" autocomplete="off" placeholder="Only for the API choice"></label>

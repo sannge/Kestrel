@@ -12,7 +12,7 @@ export function dataDir(env = process.env, platform = process.platform, home = o
 
 /** builtin: a small model that runs inside Kestrel; endpoint: any OpenAI-compatible server (Ollama, LM Studio); basic: offline word hashing. */
 export interface EmbedSettings { kind: 'builtin' | 'endpoint' | 'basic'; url?: string; model?: string; dim?: number }
-export interface Settings { brain: 'claude' | 'chatgpt' | 'api'; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean; embed: EmbedSettings; buddy: boolean; talk: 'local' | 'live'; wake: boolean }
+export interface Settings { brain: 'claude' | 'chatgpt' | 'api' | 'local'; local?: { url: string; model: string }; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean; embed: EmbedSettings; buddy: boolean; talk: 'local' | 'live'; wake: boolean }
 const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodePath.join(home, 'Documents', 'Kestrel Notes'), readOnly: [], port: 4317, voice: true, embed: { kind: 'builtin' }, buddy: true, talk: 'local', wake: false });
 
 export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
@@ -21,7 +21,7 @@ export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
   let s: Partial<Settings> = {};
   try { s = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>; } catch { /* missing or damaged: defaults */ }
   const merged = { ...d, ...s };
-  return { ...merged, brain: ['claude', 'chatgpt', 'api'].includes(merged.brain) ? merged.brain : d.brain, notesDir: typeof merged.notesDir === 'string' && nodePath.isAbsolute(merged.notesDir) ? merged.notesDir : d.notesDir };
+  return { ...merged, brain: ['claude', 'chatgpt', 'api', 'local'].includes(merged.brain) ? merged.brain : d.brain, notesDir: typeof merged.notesDir === 'string' && nodePath.isAbsolute(merged.notesDir) ? merged.notesDir : d.notesDir };
 }
 export function saveSettings(s: Settings, dir = dataDir()): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -34,6 +34,13 @@ export function cleanNotesDir(v: unknown, home: string): string {
   const s = typeof v === 'string' ? v.trim().replace(/^~(?=$|[\\/])/, home) : '';
   if (!s || !nodePath.isAbsolute(s)) throw new Error('The notes folder needs a full path, like ~/Documents/Kestrel Notes.');
   return nodePath.normalize(s);
+}
+
+/** A model server on this computer (or the user's own network): an http(s) address and a model name. */
+export function cleanLocal(v: unknown): { url: string; model: string } {
+  const x = (v ?? {}) as Record<string, unknown>, url = String(x.url ?? '').trim().replace(/\/$/, ''), model = String(x.model ?? '').trim();
+  if (!/^https?:\/\/[^\s]+$/.test(url) || !model || model.length > 200) throw new Error('A local model needs its server\'s http(s) address and a model name.');
+  return { url, model };
 }
 
 /** Settings from the page are checked, not trusted: a known kind, an http(s) address, a sane model name and size. */

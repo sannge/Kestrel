@@ -12,6 +12,8 @@ import { Memory } from '../src/memory/store.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
 import { Audit } from '../src/audit/log.ts';
 import { ApiBrain } from '../src/brains/api.ts';
+import { LocalBrain } from '../src/brains/local.ts';
+import { localTest } from '../src/server/accounts.ts';
 import { onlyKestrel, subscriptionEnv } from '../src/brains/claude.ts';
 import { codexArgs, otherMcpServers } from '../src/brains/codex.ts';
 import { McpBridge } from '../src/brains/mcp.ts';
@@ -45,6 +47,29 @@ test('API brain: tool steps go through the session, and a cut-off tool input is 
   assert.match(r2.content, /cut off/);
   assert.equal(events.filter((e) => e.type === 'tool').length, 1, 'the cut-off call never reached the door');
   assert.equal(events.filter((e) => e.type === 'text').map((e: any) => e.text).join(' '), 'Looking. Done.');
+});
+
+test('Local brain: streamed tool calls go through the session, and a dead server is a clear error, not a cloud fallback', async (t) => {
+  const { s, events } = session(t);
+  const sse = (...d: object[]) => new Response(d.map((x) => `data: ${JSON.stringify({ choices: [{ delta: x }] })}\n\n`).join('') + 'data: [DONE]\n\n');
+  const replies = [
+    sse({ content: 'Looking.' }, { tool_calls: [{ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"path":' } }] }, { tool_calls: [{ index: 0, function: { arguments: '"~/.ssh/id_rsa"}' } }] }),
+    sse({ content: 'Done.' }),
+  ], sent: any[] = [];
+  const fetcher = (async (url: string, init: RequestInit) => { sent.push([url, JSON.parse(String(init.body))]); return replies.shift()!; }) as typeof fetch;
+  await new LocalBrain({ url: 'http://127.0.0.1:11434/v1/', model: 'qwen3', fetcher }).turn('show my ssh key', s, new AbortController().signal);
+  assert.equal(sent[0][0], 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(sent[0][1].model, 'qwen3'); assert.equal(sent[0][1].messages[0].role, 'system');
+  assert.ok(sent[0][1].tools.some((x: any) => x.function.name === 'read_file' && x.function.parameters.type === 'object'));
+  const answer = sent[1][1].messages.at(-1);
+  assert.deepEqual([answer.role, answer.tool_call_id], ['tool', 'c1']); assert.match(answer.content, /^Blocked/);
+  assert.equal(events.filter((e) => e.type === 'text').map((e: any) => e.text).join(' '), 'Looking. Done.');
+  const dead = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
+  await assert.rejects(new LocalBrain({ url: 'http://127.0.0.1:1/v1', model: 'm', fetcher: dead }).turn('hi', s, new AbortController().signal), /didn't answer at http:\/\/127\.0\.0\.1:1\/v1.*Ollama/);
+  const models = (async () => Response.json({ data: [{ id: 'qwen3:latest' }, { id: 'llava' }] })) as typeof fetch;
+  assert.equal((await localTest({ local: { url: 'http://h/v1', model: 'qwen3' } }, models)).ok, true);
+  assert.match((await localTest({ local: { url: 'http://h/v1', model: 'gemma' } }, models)).text, /No model named gemma.*llava/);
+  assert.equal((await localTest({ local: { url: 'file:///etc', model: 'x' } }, models)).ok, false);
 });
 
 test('Claude subscription brain: only Kestrel tools, and never an API key', async () => {

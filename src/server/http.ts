@@ -7,7 +7,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { App } from '../core/app.ts';
 import { setSecret, getSecret, isSecretName } from '../config/secrets.ts';
-import { cleanEmbed, cleanNotesDir, saveSettings } from '../config/dirs.ts';
+import { cleanEmbed, cleanLocal, cleanNotesDir, saveSettings } from '../config/dirs.ts';
 import { LocalEmbedder } from '../memory/embed.ts';
 import { systemPrompt } from '../brains/brain.ts';
 import { LIVE_WS, liveSetup, mintLiveToken, pickLiveModel } from './live.ts';
@@ -79,21 +79,22 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         case '/api/talk': if (!app.talk) return send(400, { error: 'Talking on this computer needs the Mac or Windows app.' }); void app.talk.toggle(); return send(200);
         case '/api/new': app.reset(); return send(200);
         case '/api/approve': return send(app.session.approvals.answer(String(b.id), String(b.key), b.yes === true) ? 200 : 410);
-        case '/api/brain': if (!['claude', 'chatgpt', 'api'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
+        case '/api/brain': if (!['claude', 'chatgpt', 'api', 'local'].includes(b.id)) return send(400); app.setBrain(b.id); return send(200, state(app));
         case '/api/settings': {
           const was = JSON.stringify([app.settings.notesDir, app.settings.embed]);
           const notesDir = b.notesDir === undefined ? app.settings.notesDir : cleanNotesDir(b.notesDir, app.home);
           if (b.model !== undefined && b.model !== null && (typeof b.model !== 'string' || b.model.length > 100)) return send(400, { error: 'That model name doesn’t look right.' });
           const model = b.model === undefined ? app.settings.model : b.model || undefined;
-          if (model !== app.settings.model) app.forgetBrains();
-          Object.assign(app.settings, { notesDir, model }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {});
+          const local = b.local === undefined ? app.settings.local : cleanLocal(b.local);
+          if (model !== app.settings.model || JSON.stringify(local) !== JSON.stringify(app.settings.local)) app.forgetBrains();
+          Object.assign(app.settings, { notesDir, model, local }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {});
           app.talk?.rearm();
           if (typeof b.openAtLogin === 'boolean' && b.openAtLogin !== openAtLogin()) setOpenAtLogin(b.openAtLogin);
           saveSettings(app.settings, app.dir);
           if (JSON.stringify([app.settings.notesDir, app.settings.embed]) !== was) { app.reloadMemory(); void app.syncMemory().catch(() => {}); }
           return send(200, state(app));
         }
-        case '/api/key': if (!isSecretName(b.name)) return send(400); setSecret(b.name, String(b.value ?? '').trim()); if (b.name === 'anthropic_api_key') app.forgetBrains(); return send(200, state(app));
+        case '/api/key': if (!isSecretName(b.name)) return send(400); setSecret(b.name, String(b.value ?? '').trim()); if (b.name === 'anthropic_api_key' || b.name === 'local_api_key') app.forgetBrains(); return send(200, state(app));
         case '/api/live/start': {
           const key = getSecret('gemini_api_key') ?? process.env.GEMINI_API_KEY;
           if (!key) return send(400, { error: 'Add a Gemini API key in Settings to use voice mode.' });
@@ -127,7 +128,7 @@ function state(app: App) {
   return {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
-    brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }],
+    brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }, { id: 'local', label: 'Local model', note: 'on this computer' }],
     servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(), localTalk: !!app.talk,
   };
 }
