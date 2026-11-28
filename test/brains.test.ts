@@ -1,0 +1,85 @@
+// Brains are swappable; the door is not. These check that every brain can only reach the computer through Session.call.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import nodePath from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Session, type KEvent } from '../src/core/session.ts';
+import { Memory } from '../src/memory/store.ts';
+import { HashEmbedder } from '../src/memory/embed.ts';
+import { Audit } from '../src/audit/log.ts';
+import { ApiBrain } from '../src/brains/api.ts';
+import { onlyKestrel, subscriptionEnv } from '../src/brains/claude.ts';
+import { codexArgs, otherMcpServers } from '../src/brains/codex.ts';
+import { McpBridge } from '../src/brains/mcp.ts';
+
+function session(t: { after: (f: () => void) => void }) {
+  const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-brain-')));
+  const memory = new Memory({ dbFile: nodePath.join(home, '.k', 'm.db'), notesDir: nodePath.join(home, 'Notes'), embedder: new HashEmbedder(64) });
+  const s = new Session({ home, memory, audit: new Audit(nodePath.join(home, '.k', 'a.jsonl')) }), events: KEvent[] = [];
+  s.on('event', (e) => events.push(e));
+  t.after(() => { memory.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  return { s, home, events };
+}
+
+test('API brain: tool steps go through the session, and a cut-off tool input is never run', async (t) => {
+  const { s, events } = session(t);
+  const replies: any[] = [
+    { stop_reason: 'tool_use', content: [{ type: 'text', text: 'Looking.' }, { type: 'tool_use', id: 'u1', name: 'read_file', input: { path: '~/.ssh/id_rsa' } }] },
+    { stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'u2', name: 'write_file', input: { path: '~/x.txt' } }] },
+    { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] },
+  ];
+  const sent: any[] = [];
+  const client: any = { messages: { stream: (req: any) => { sent.push(structuredClone(req)); const r = replies.shift(); return { on: (_: string, f: (t: string) => void) => r.content.filter((b: any) => b.type === 'text').forEach((b: any) => f(b.text)), finalMessage: async () => r }; } } };
+  await new ApiBrain({ client }).turn('show my ssh key', s, new AbortController().signal);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0].model, 'claude-opus-5-5');
+  assert.deepEqual(sent[0].thinking, { type: 'adaptive' });
+  assert.ok(sent[0].tools.every((x: any) => x.eager_input_streaming === true && x.input_schema.type === 'object'));
+  const r1 = sent[1].messages.at(-1).content[0], r2 = sent[2].messages.at(-1).content[0];
+  assert.match(r1.content, /^Blocked/); assert.equal(r1.is_error, true);
+  assert.match(r2.content, /cut off/);
+  assert.equal(events.filter((e) => e.type === 'tool').length, 1, 'the cut-off call never reached the door');
+  assert.equal(events.filter((e) => e.type === 'text').map((e: any) => e.text).join(' '), 'Looking. Done.');
+});
+
+test('Claude subscription brain: only Kestrel tools, and never an API key', async () => {
+  assert.equal((await onlyKestrel('mcp__kestrel__read_file', {}, {} as any)).behavior, 'allow');
+  for (const n of ['Bash', 'Read', 'WebFetch', 'mcp__other__x']) assert.equal((await onlyKestrel(n, {}, {} as any)).behavior, 'deny', n);
+  assert.deepEqual(Object.keys(subscriptionEnv({ PATH: '/b', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_USE_BEDROCK: '1', HOME: '/h' })), ['PATH', 'HOME']);
+});
+
+test('ChatGPT brain: Codex starts with its own tools off, read-only, and other MCP servers disabled', (t) => {
+  const args = codexArgs('http://127.0.0.1:4100/mcp', 'th_1', ['github']);
+  for (const want of ['features.shell_tool=false', 'features.unified_exec=false', 'web_search=disabled', 'mcp_servers.github.enabled=false', 'mcp_servers.kestrel.url=http://127.0.0.1:4100/mcp']) assert.ok(args.includes(want), want);
+  assert.deepEqual(args.slice(-2), ['resume', 'th_1']);
+  assert.ok(args.includes('read-only'));
+  assert.ok(args.every((a) => !/[\s"'&|<>^%]/.test(a)), 'nothing cmd.exe could reinterpret');
+  const home = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-codex-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(nodePath.join(home, '.codex'));
+  fs.writeFileSync(nodePath.join(home, '.codex', 'config.toml'), 'model = "x"\n[mcp_servers.github]\ncommand = "gh"\n[mcp_servers.kestrel]\n[mcp_servers.github.env]\n');
+  assert.deepEqual(otherMcpServers(home, {}), ['github']);
+});
+
+test('MCP bridge: wrong token or no running turn gets nothing; the right token reaches the same door', async (t) => {
+  const { s, events } = session(t), bridge = new McpBridge();
+  const server = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => void bridge.handle(req, res, b ? JSON.parse(b) : undefined)); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const url = new URL(`http://127.0.0.1:${(server.address() as any).port}/mcp`);
+  const connect = async (token: string) => { const c = new Client({ name: 't', version: '1' }); await c.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: `Bearer ${token}` } } })); return c; };
+  await assert.rejects(connect(bridge.token), 'no turn running');
+  await bridge.during(s, new AbortController().signal, async () => {
+    await assert.rejects(connect('wrong'));
+    const c = await connect(bridge.token);
+    assert.ok((await c.listTools()).tools.some((x) => x.name === 'run_command'));
+    const r: any = await c.callTool({ name: 'read_file', arguments: { path: '~/.ssh/id_rsa' } });
+    assert.equal(r.isError, true); assert.match(r.content[0].text, /^Blocked/);
+    await c.close();
+  });
+  assert.ok(events.some((e) => e.type === 'tool' && e.level === 'block'));
+});
