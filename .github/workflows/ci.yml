@@ -180,6 +180,9 @@ jobs:
       - run: node --disable-warning=ExperimentalWarning scripts/screenshots.ts
         env:
           CHROME: google-chrome
+          AUDIT_HTML: ${{ runner.temp }}/window.html
+      - name: Design audit of the rendered window (Impeccable's anti-pattern detector)
+        run: npx -y impeccable@2.3.2 detect --json "$RUNNER_TEMP/window.html"
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots

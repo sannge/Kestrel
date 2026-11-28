@@ -12,15 +12,15 @@ const api = async (path, body) => {
   return j;
 };
 const toast = (text) => { const t = el('div', 'toast', text); $('#toasts').append(t); setTimeout(() => t.remove(), 5000); };
-const log = $('#log'), input = $('#input');
+const log = $('#log'), input = $('#input'), hello = $('#hello');
 let state = null, bot = null, botText = '', frame = 0, heard = null;
 const steps = new Map();
 
 const scroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight; };
-function say(cls, text) { $('#hello')?.remove(); const m = el('div', `msg ${cls}`, text); log.append(m); scroll(); return m; }
+function say(cls, text) { hello.remove(); const m = el('div', `msg ${cls}`, text); log.append(m); scroll(); return m; }
 function botBubble() {
   if (bot) return bot;
-  $('#hello')?.remove();
+  hello.remove();
   bot = el('div', 'msg bot');
   const who = el('div', 'who'), body = el('div', 'body typing'), img = el('img');
   img.src = '/icon.svg'; img.alt = ''; who.append(img, state?.brains.find((b) => b.id === state.brain)?.label ?? 'Kestrel');
@@ -49,11 +49,11 @@ function stepDone(e) {
 function approval({ id, key, tool, args, reason }) {
   endBot();
   const card = el('div', 'ask'), row = el('div', 'row'), yes = el('button', 'primary', 'Allow once'), no = el('button', 'ghost', 'Don’t allow');
-  card.append(el('h3', '', reason || `Kestrel wants to use ${tool}`), el('div', 'muted small', tool), el('pre', '', JSON.stringify(args, null, 2)), row);
+  card.append(el('h2', '', reason || `Kestrel wants to use ${tool}`), el('div', 'muted small', tool), el('pre', '', JSON.stringify(args, null, 2)), row);
   row.append(yes, no);
   const answer = (ok) => api('/api/approve', { id, key, yes: ok }).catch(() => toast('That request had already expired.')).finally(() => { card.classList.add('done'); card.append(el('div', 'muted small', ok ? 'Allowed once.' : 'Not allowed.')); });
   yes.onclick = () => answer(true); no.onclick = () => answer(false);
-  $('#hello')?.remove(); log.append(card); scroll(); yes.focus({ preventScroll: true });
+  hello.remove(); log.append(card); scroll(); yes.focus({ preventScroll: true });
 }
 function shield(t = state?.taint) {
   const box = $('#shield'); box.replaceChildren();
@@ -93,7 +93,7 @@ input.onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComp
 input.oninput = () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
 $('#stop').onclick = () => api('/api/stop', {});
 document.onkeydown = (ev) => { if (ev.key === 'Escape' && state?.running) api('/api/stop', {}); };
-$('#new').onclick = async () => { await api('/api/new', {}); log.replaceChildren(); $('#activity').replaceChildren(); steps.clear(); bot = null; };
+$('#new').onclick = async () => { await api('/api/new', {}); log.replaceChildren(hello); $('#activity').replaceChildren(); steps.clear(); bot = null; };
 
 for (const s of ['What’s taking up space in my Downloads folder?', 'Summarise the newest file in my Documents', 'Remember that I prefer morning meetings', 'What do my notes say about my goals?']) {
   const b = el('button', '', s); b.onclick = () => send(s); $('#starters').append(b);

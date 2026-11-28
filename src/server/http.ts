@@ -15,9 +15,9 @@ import { verify } from '../audit/log.ts';
 import { accountRoutes } from './accounts.ts';
 
 const WEB = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
-const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
-const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml' };
-const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ${new URL(LIVE_WS).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'voice.js', 'mic.js', 'settings.js', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
+const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' };
+const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ${new URL(LIVE_WS).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cache-control': 'no-store', 'cross-origin-opener-policy': 'same-origin' };
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
@@ -37,7 +37,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
   let origin = '';
 
   const server = http.createServer(async (req, res) => {
-    const send = (code: number, body: unknown = {}, type = 'application/json') => { res.writeHead(code, { ...HEADERS, 'content-type': type }).end(type === 'application/json' ? JSON.stringify(body) : body as string); };
+    const send = (code: number, body: unknown = {}, type = 'application/json') => { res.writeHead(code, { ...HEADERS, 'content-type': type }).end(type === 'application/json' ? JSON.stringify(body) : body as string | Buffer); };
     try {
       const url = new URL(req.url ?? '/', origin);
       if (req.headers.host !== new URL(origin).host && req.headers.host !== `localhost:${new URL(origin).port}`) return send(421, { error: 'wrong host' });
@@ -52,7 +52,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
       }
       const cookie = /(?:^|;\s*)kestrel=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '';
       if (!same(cookie, token)) return send(403, 'Open Kestrel from its own launcher.', 'text/plain; charset=utf-8');
-      if (req.method === 'GET' && STATIC[url.pathname]) { const f = STATIC[url.pathname]!; return send(200, fs.readFileSync(nodePath.join(WEB, f), 'utf8'), TYPES[f.split('.').pop()!]); }
+      if (req.method === 'GET' && STATIC[url.pathname]) { const f = STATIC[url.pathname]!; return send(200, fs.readFileSync(nodePath.join(WEB, f), f.endsWith('.woff2') ? undefined : 'utf8'), TYPES[f.split('.').pop()!]); }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', connection: 'keep-alive' }).write(': hi\n\n');
         clients.add(res); watch(); req.on('close', () => { clients.delete(res); watch(); }); return;
