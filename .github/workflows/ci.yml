@@ -82,7 +82,7 @@ jobs:
           if (-not (Test-Path $lnk) -or -not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kestrel.lnk'))) { throw 'shortcuts missing' }
           if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel')) { throw 'not listed in Apps' }
           '{0:N0} MB installed' -f ((Get-ChildItem "$env:LOCALAPPDATA\\Programs\\Kestrel" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
-          Start-Process $lnk
+          Note 'launch'; Start-Process $lnk
           node scripts/smoke-launch.ts; if ($LASTEXITCODE) { throw 'smoke failed' }
           Start-Process $lnk; Start-Sleep 5; & ./install/install.ps1
           & ./install/install.ps1 -Uninstall
@@ -122,12 +122,14 @@ jobs:
           rm -rf ~/Applications/Kestrel.app
       - name: Kestrel-Setup.exe
         if: runner.os == 'Windows'
+        timeout-minutes: 15 # well past its usual 6; failing here keeps the log, where the job's own limit loses it
         shell: pwsh
         run: |
+          $t0 = Get-Date; function Note($what) { Write-Host ('[{0:mm\:ss}] {1}' -f ((Get-Date) - $t0), $what) }
           git archive --format=zip --prefix=Kestrel/ -o "$env:RUNNER_TEMP\kestrel.zip" HEAD
           $env:KESTREL_ARCHIVE = "$env:RUNNER_TEMP\kestrel.zip"
-          & ./install/install.ps1 -Package "$env:RUNNER_TEMP\pkg"
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          Note 'build the package'; & ./install/install.ps1 -Package "$env:RUNNER_TEMP\pkg"
+          Note 'build the setup'; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           & $iscc /Q "/DSrc=$env:RUNNER_TEMP\pkg\Kestrel" "/DVersion=$v" /Odist install\kestrel.iss; if ($LASTEXITCODE) { throw 'ISCC failed' }
@@ -140,20 +142,20 @@ jobs:
             if (-not $p.WaitForExit(300000)) { Get-Process | Where-Object Path -like "$dir*" | Format-Table Id, Path; throw "$exe did not finish in 5 minutes" }
             $p.WaitForExit(); $p.ExitCode
           }
-          if (Setup dist\Kestrel-Setup.exe) { throw 'install failed' }
+          Note 'install'; if (Setup dist\Kestrel-Setup.exe) { throw 'install failed' }
           if (-not (Test-Path $lnk) -or -not (Test-Path "$dir\node.exe")) { throw 'not installed' }
-          Start-Process $lnk
+          Note 'launch'; Start-Process $lnk
           node scripts/smoke-launch.ts; if ($LASTEXITCODE) { throw 'smoke failed' }
           # An update installs over a running copy.
           $running = { Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq "$dir\node.exe" }
           Start-Process $lnk; for ($i = 0; ($i -lt 60) -and -not (& $running); $i++) { Start-Sleep 1 }
           if (-not (& $running)) { throw 'relaunch failed' }
-          $u = Setup dist\Kestrel-Setup.exe
+          Note 'update over a running copy'; $u = Setup dist\Kestrel-Setup.exe
           if ($u -or -not (Test-Path "$dir\node.exe")) { throw "update over a running copy failed ($u)" }
           # Kestrel updates itself: the running copy hands the setup to its updater, quits, and comes back in the background.
-          Start-Process $lnk; for ($i = 0; ($i -lt 60) -and -not (& $running); $i++) { Start-Sleep 1 }
+          Note 'self-update'; Start-Process $lnk; for ($i = 0; ($i -lt 60) -and -not (& $running); $i++) { Start-Sleep 1 }
           node scripts/check-update.ts dist\Kestrel-Setup.exe; if ($LASTEXITCODE) { throw 'self-update failed' }
-          $null = Setup "$dir\unins000.exe"
+          Note 'uninstall'; $null = Setup "$dir\unins000.exe"
           for ($i = 0; ($i -lt 60) -and (Test-Path "$dir\node.exe"); $i++) { Start-Sleep 1 }
           if ((Test-Path $lnk) -or (Test-Path "$dir\node.exe")) { throw 'uninstall left files' }
       - uses: actions/upload-artifact@v4
