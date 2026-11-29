@@ -1,13 +1,13 @@
 name: ci
-# A rebuild names itself after the release it replaces, so the Actions list shows whether the box was filled in.
-run-name: ${{ inputs.release && format('Rebuild {0} from {1}', inputs.release, github.ref_name) || '' }}
+# A rebuild from the Actions page names itself after the release it replaces.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Rebuild {0} from {1}', inputs.release || 'the latest release', github.ref_name) || '' }}
 on:
   push:
   pull_request:
   workflow_dispatch:
     inputs:
       release:
-        description: Rebuild from main and replace this release's files (e.g. V0.2.0)
+        description: Release to replace (leave empty for the latest)
         required: false
 permissions:
   contents: read
@@ -149,21 +149,22 @@ jobs:
           name: kestrel-${{ runner.os }}
           path: dist/*
 
-  # A rebuild started from the Actions page says straight away which release it will replace, or fails if the box was empty.
+  # A rebuild started from the Actions page says straight away which release it will replace.
   version:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release }}
           REF: ${{ github.ref_name }}
         run: |
-          [ -n "$TAG" ] || { echo "::error::Type the release to rebuild, like V0.2.0, in the Run workflow box, then run it again."; exit 1; }
           [ "$REF" = main ] || { echo "::error::Run it from main, not $REF."; exit 1; }
+          TAG=${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)}
           echo "::notice::Once every check passes, this replaces the files on $TAG."
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (inputs.release != '' && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: [test, install, package]
     runs-on: ubuntu-latest
     permissions:
@@ -177,8 +178,9 @@ jobs:
       - name: Publish the release with checksums
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release || github.ref_name }}
+          TAG: ${{ inputs.release || (github.event_name == 'push' && github.ref_name) || '' }}
         run: |
+          TAG=${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)} # the box left empty: the latest release
           (cd dist && sha256sum * > SHA256SUMS.txt)
           # A release made on GitHub's site creates the tag, so attach to it; otherwise make one.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
