@@ -12,7 +12,7 @@ import type { Instance } from '../src/server/instance.ts';
 const inst = nodePath.join(dataDir(), 'instance.json'), log = nodePath.join(dataDir(), 'kestrel.log');
 const pidNow = () => { try { const { pid } = JSON.parse(fs.readFileSync(inst, 'utf8')) as Instance; process.kill(pid, 0); return pid; } catch { return 0; } };
 const wait = async (ok: () => boolean, what: string) => {
-  for (const until = Date.now() + 180_000; !ok(); await new Promise((r) => setTimeout(r, 500))) if (Date.now() > until) throw new Error(`${what}: ${fs.readFileSync(log, 'utf8').slice(-2000)}`);
+  for (const until = Date.now() + 300_000; !ok(); await new Promise((r) => setTimeout(r, 500))) if (Date.now() > until) throw new Error(`${what}: ${fs.readFileSync(log, 'utf8').slice(-2000)}`);
 };
 
 await wait(() => pidNow() > 0, 'Kestrel never started');

@@ -59,10 +59,12 @@ export async function fetchUpdate(asset: string, dir: string, current = VERSION,
 }
 
 // The Mac swap: copy the new app out of the .dmg while the old one still runs, wait for it to quit, then swap the
-// bundles (putting the old one back if the swap fails) and open the new one in the background.
+// bundles (putting the old one back if the swap fails) and open the new one in the background. hdiutil's own check is
+// skipped: the SHA-256 was just checked, and the check reads the whole 500 MB image a second time.
 const MAC = `set -e
-v=$(mktemp -d); hdiutil attach -nobrowse -readonly -mountpoint "$v" "$1" >/dev/null
+v=$(mktemp -d); hdiutil attach -nobrowse -readonly -noverify -mountpoint "$v" "$1" >/dev/null
 rm -rf "$2.new"; ditto "$v/Kestrel.app" "$2.new"; hdiutil detach "$v" >/dev/null
+echo "[kestrel] update copied, waiting for pid $3 to quit"
 while kill -0 "$3" 2>/dev/null; do sleep 0.2; done
 mv "$2" "$2.old"; mv "$2.new" "$2" || mv "$2.old" "$2"; rm -rf "$2.old" "$1"
 [ -z "$4" ] || open "$2" --args --background
