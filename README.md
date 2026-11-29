@@ -14,6 +14,10 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 
 <sub>The real app in Auto, rendered in CI with demo notes: a search, a read, a command and a note edit ran straight away (the note was backed up first), and replacing a file outside your notes and projects waits for your yes.</sub>
 
+<img alt="Kestrel on a Mac: the buddy dot follows the pointer across an invoice saying what it's doing, rings the total with &quot;Adds up: $1,240&quot;, underlines the due date and points at it, then boxes the Send button with &quot;Send asks you first&quot; and an arrow" src="docs/screenshots/overlay.gif" width="760">
+
+<sub>On a real Mac: the buddy dot follows your pointer and says what Kestrel is doing, then Kestrel rings, underlines, points and boxes parts of the screen. More in [On your screen](#on-your-screen).</sub>
+
 New to it? Press **?** at the top of the window for the built-in guide: what Kestrel does and what to do for each feature. It's the same text as [web/guide.md](web/guide.md).
 
 ## Highlights
@@ -91,8 +95,6 @@ Kestrel never sees your passwords or sign-in tokens: each provider's own program
 <img alt="Kestrel's Settings: talking with the chosen brain and the wake word, the Mac screen permissions with both turned on, the keys, the pointer buddy and open at login" src="docs/screenshots/settings-screen.png" width="760">
 
 ## On your screen
-
-<img alt="Kestrel on a Mac: the buddy dot follows the pointer across an invoice saying what it's doing, rings the total with &quot;Adds up: $1,240&quot;, underlines the due date and points at it, then boxes the Send button with &quot;Send asks you first&quot; and an arrow" src="docs/screenshots/overlay.gif" width="760">
 
 <img alt="The total ringed and labelled, the due date underlined with the pointer beside it saying it's due in two weeks" src="docs/screenshots/overlay-marks.png" width="375"> <img alt="The Send button boxed with &quot;Send asks you first&quot;, an arrow to it, and the buddy by the pointer saying &quot;Waiting for your yes&quot;" src="docs/screenshots/overlay.png" width="375">
 

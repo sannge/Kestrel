@@ -1,4 +1,6 @@
 name: ci
+# A rebuild names itself after the release it replaces, so the Actions list shows whether the box was filled in.
+run-name: ${{ inputs.release && format('Rebuild {0} from {1}', inputs.release, github.ref_name) || '' }}
 on:
   push:
   pull_request:
@@ -146,6 +148,19 @@ jobs:
         with:
           name: kestrel-${{ runner.os }}
           path: dist/*
+
+  # A rebuild started from the Actions page says straight away which release it will replace, or fails if the box was empty.
+  version:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TAG: ${{ inputs.release }}
+          REF: ${{ github.ref_name }}
+        run: |
+          [ -n "$TAG" ] || { echo "::error::Type the release to rebuild, like V0.2.0, in the Run workflow box, then run it again."; exit 1; }
+          [ "$REF" = main ] || { echo "::error::Run it from main, not $REF."; exit 1; }
+          echo "::notice::Once every check passes, this replaces the files on $TAG."
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') || (inputs.release != '' && github.ref == 'refs/heads/main')
