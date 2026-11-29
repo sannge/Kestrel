@@ -14,6 +14,28 @@ export function writeInstance(dir: string, inst: Instance): () => void {
   return () => { try { if ((JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance).pid === inst.pid) fs.rmSync(fileIn(dir)); } catch { /* already gone */ } };
 }
 
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+/** One writer per data folder: an exclusive lock, taken before the audit log or the server opens, and let go on exit.
+ *  A lock is stale when its process is gone, or when it is a minute old and the instance file names another (a pid reused after a crash). */
+export function takeLock(dir: string): (() => void) | null {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = nodePath.join(dir, 'kestrel.lock'), me = String(process.pid);
+  for (let i = 0; i < 2; i++) {
+    try { fs.writeFileSync(file, me, { flag: 'wx', mode: 0o600 }); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      let held = '', age = 0; try { held = fs.readFileSync(file, 'utf8'); age = Date.now() - fs.statSync(file).mtimeMs; } catch { continue; }
+      const pid = Number(held), named = (() => { try { return (JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance).pid === pid; } catch { return false; } })();
+      if (age < 60_000 ? !pid || alive(pid) : pid && alive(pid) && named) return null; // just taken (pid not written yet), or live
+      try { if (fs.readFileSync(file, 'utf8') === held) fs.rmSync(file); } catch { /* another launch cleared it */ }
+      continue;
+    }
+    const release = () => { try { if (fs.readFileSync(file, 'utf8') === me) fs.rmSync(file); } catch { /* already gone */ } };
+    process.once('exit', release);
+    return release;
+  }
+  return null;
+}
+
 /** Asks a running Kestrel to open its window. False when none is running (or the file is stale). */
 export async function showRunning(dir: string): Promise<boolean> {
   try {

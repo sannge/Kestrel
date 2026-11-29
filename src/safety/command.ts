@@ -1,14 +1,14 @@
 // Classifies a shell command line as safe, review (the middle tier), ask or block by looking at every command it would run, every file it
 // would read or write and every folder it moves into. The rules for single programs live in rules.ts.
 import { ask, block, review, safe, worst, type Verdict } from './verdict.ts';
-import { checkRead, checkWrite, inReadOnly, isBroad, READ_ONLY_REASON, resolvePath, slash } from './paths.ts';
+import { checkRead, checkWrite, inReadOnly, READ_ONLY_REASON, resolvePath, slash } from './paths.ts';
 import { isForkBomb, splitCommand, type Part, type Word } from './lexer.ts';
 import { expandGlob } from './glob.ts';
 import { programRule, progName, positionals, isRecursive, pathArgs } from './rules.ts';
-import { LOOK, WRAPPERS } from './programs.ts';
+import { LOOK, WRAPPERS, WRAPPER_VALUES } from './programs.ts';
 
 /** Variables that swap which program or library runs: setting one always asks. */
-const HIJACK = /^(PATH|LD_\w*|DYLD_\w*|NODE_OPTIONS|PYTHONPATH|PYTHONSTARTUP|PERL5\w*|RUBYOPT|BASH_ENV|ENV|GIT_\w*|SHELL|PROMPT_COMMAND)=/;
+const HIJACK = /^(PATH|HOME|ZDOTDIR|IFS|LD_\w*|DYLD_\w*|NODE_OPTIONS|PYTHONPATH|PYTHONSTARTUP|PERL5\w*|RUBYOPT|BASH_ENV|ENV|GIT_\w*|SHELL|PROMPT_COMMAND)=/;
 export interface CommandOpts { exists?: (p: string) => boolean; cwd?: string; own?: string | null; readOnly?: string[]; win?: boolean }
 export interface Ctx { home: string; opts: CommandOpts; win: boolean; cwd: string | null; depth: number }
 
@@ -45,21 +45,26 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   while (words[0] && !words[0].quoted && FLOW.has(words[0].v)) { out.push(review('That is a loop or condition: each step is checked.')); words = words.slice(1); }
   while (words[0] && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push((HIJACK.test(words[0].v) ? ask : review)(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
   // Look through wrappers (env, nohup, timeout 5, xargs ...) to the program that really runs.
-  while (words[0] && !/[\\/]/.test(words[0].v) && WRAPPERS.has(progName(words[0].v))) {
+  while (words[0] && !words[0].vars && !words[0].subst && WRAPPERS.has(progName(words[0].v))) {
     const name = progName(words[0].v);
+    if (/[\\/]/.test(words[0].v)) out.push(review(`That runs ${words[0].v} by its path.`));
     words = words.slice(1);
     if (name === 'env' && !words.length) break;
     if (['xargs', 'watch', 'start', 'exec'].includes(name)) out.push(ask(`${name} runs other commands.`));
     while (words[0] && (/^-/.test(words[0].v) || /^\d+[smhd]?$/.test(words[0].v) || /^[A-Za-z_]\w*=/.test(words[0].v))) {
-      if (/^[A-Za-z_]\w*=/.test(words[0].v)) out.push((HIJACK.test(words[0].v) ? ask : review)('That sets an environment variable for the command.'));
-      words = words.slice(1);
+      const opt = words[0].v;
+      if (/^[A-Za-z_]\w*=/.test(opt)) out.push((HIJACK.test(opt) ? ask : review)('That sets an environment variable for the command.'));
+      if (name === 'env' && /^(-S|--split-string)/.test(opt)) out.push(ask('env -S runs a command written as one string.'));
+      if (name === 'env' && /^(-C|--chdir)/.test(opt)) ctx.cwd = null;
+      words = words.slice(WRAPPER_VALUES[name]?.has(opt) ? 2 : 1); // -u NAME, -s HUP, -o L: the next word is the option's value
     }
   }
   out.push(...redirects(part, ctx));
   if (!words.length) return worst(...out);
   const head = words[0] as Word;
   if (head.vars || head.subst || head.glob) return worst(...out, ask("I can't tell which program that runs."));
-  if (/[\\/]/.test(head.v)) return worst(...out, (LOOK.has(progName(head.v)) ? ask : review)(`That runs ${head.v} by its path, not a program I know.`)); // ./ls posing as ls asks
+  // A program named by its path gets its own rule too (/bin/rm is rm); ./ls posing as ls asks.
+  if (/[\\/]/.test(head.v)) out.push((LOOK.has(progName(head.v)) ? ask : review)(`That runs ${head.v} by its path, not a program I know.`));
   const name = progName(head.v), args = words.slice(1);
   const rule = programRule(name, args, part, ctx), ro = ctx.opts.readOnly ?? [];
   out.push(rule, ...argPaths(name, args, ctx));
@@ -99,11 +104,14 @@ export function readPath(w: Word, ctx: Ctx, recursive: boolean): Verdict {
   const raw = w.v.replace(/^@/, '').replace(/^file:\/\//i, '');
   if (!raw) return safe();
   if (ctx.cwd === null && !/^([/~]|[a-z]:[\\/])/i.test(raw)) return ask("That reads from a folder I can't tell.");
+  if (/^[a-z]:(?![\\/])/i.test(raw) && ctx.win && !(ctx.cwd ?? '').toLowerCase().startsWith(raw.slice(0, 2).toLowerCase())) return ask(`${raw} is relative to another drive's folder, which I can't tell.`);
   const abs = resolvePath(raw, ctx.home, ctx.cwd ?? ctx.home);
   if (!w.glob) return checkRead(abs, ctx.home, { recursive });
+  if (/\[[:=.]/.test(abs)) return ask('That wildcard uses a character class I don\'t expand.');
   if (abs.includes('**')) return worst(checkRead(abs.replace(/\*\*\/?/g, ''), ctx.home), ask('That wildcard reaches into every folder below it.'));
   const found = expandGlob(abs);
   if (found === null) return ask('That wildcard matches too many files to check.');
+  if (!found.length) return worst(checkRead(abs, ctx.home, { recursive }), ask("That wildcard matches nothing I can see, so I can't tell what it reads."));
   return worst(checkRead(abs.replace(/\/[^/]*[*?[][^/]*$/, ''), ctx.home), ...found.map((f) => checkRead(f, ctx.home, { recursive })));
 }
 
@@ -112,6 +120,6 @@ function argPaths(name: string, args: Word[], ctx: Ctx): Verdict[] {
   if (!paths) return [];
   const recursive = isRecursive(name, args);
   const out = paths.map((w) => readPath(expandHome(w, ctx.home), ctx, recursive));
-  if (recursive && !positionals(args, ctx.win).length && ctx.cwd !== null && isBroad(ctx.cwd, ctx.home)) out.push(block('Searching all of this folder reaches into every app\'s data. Pick a specific folder.'));
+  if (recursive && !positionals(args, ctx.win).length && ctx.cwd !== null) out.push(checkRead(ctx.cwd, ctx.home, { recursive }));
   return out;
 }

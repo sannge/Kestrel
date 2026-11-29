@@ -23,7 +23,7 @@ export interface Target { asset: string; place: string }
 export function newer(tag: string, current: string): boolean {
   const p = (v: string) => v.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0), a = p(tag), b = p(current);
   for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-  return false;
+  return /-/.test(current) && !/-/.test(tag); // 0.3.0 is newer than 0.3.0-beta.1
 }
 
 /** What an update replaces: the Kestrel.app bundle on an Apple silicon Mac, the install folder on Windows; null otherwise. */
@@ -52,7 +52,7 @@ export async function fetchUpdate(asset: string, dir: string, current = VERSION,
   const file = nodePath.join(dir, asset), part = `${file}.part`, res = await get(a.browser_download_url, 1_800_000);
   let n = 0;
   const cap = async function* (src: AsyncIterable<Buffer>) { for await (const c of src) { if ((n += c.length) > a.size) throw new Error(`${asset} is bigger than GitHub said.`); yield c; } };
-  await pipeline(Readable.fromWeb(res.body as ReadableStream), cap, fs.createWriteStream(part, { mode: 0o600 }));
+  try { await pipeline(Readable.fromWeb(res.body as ReadableStream), cap, fs.createWriteStream(part, { mode: 0o600 })); } catch (e) { fs.rmSync(part, { force: true }); throw e; }
   if ((await sha256(part)) !== want) { fs.rmSync(part, { force: true }); throw new Error(`${asset} from ${rel.tag_name} did not match its checksum, so it was thrown away.`); }
   fs.renameSync(part, file);
   return { version: rel.tag_name.replace(/^v/i, ''), file, sha: want };
@@ -77,7 +77,7 @@ export async function install(ready: Ready, place: string, relaunch: boolean, lo
     ? [ready.file, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ...(relaunch ? ['/relaunch=1'] : [])]]
     : ['/bin/sh', ['-c', MAC, 'kestrel-update', ready.file, place, String(pid), relaunch ? '1' : '']];
   const out = fs.openSync(log, 'a');
-  spawn(cmd, args, { cwd: nodePath.dirname(ready.file), detached: true, windowsHide: true, stdio: ['ignore', out, out] }).unref();
+  try { spawn(cmd, args, { cwd: nodePath.dirname(ready.file), detached: true, windowsHide: true, stdio: ['ignore', out, out] }).unref(); } finally { fs.closeSync(out); } // the child keeps its own copy
 }
 
 /** Looks a minute after start and every 6 hours while enabled; onReady gets the first update that downloads. */

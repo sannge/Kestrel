@@ -7,6 +7,8 @@ import type { App } from './app.ts';
 export const speakable = (md: string) => md.replace(/```[\s\S]*?```/g, ' ').replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
   .replace(/^\s*\|.*\|\s*$/gm, ' ').replace(/[`*_#>~|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 1200);
 
+const BUSY = "I'm still working on something else, so I didn't take that. Ask again when I'm done.";
+
 export class Talk {
   readonly app: App; listening = false; speaking = false;
   constructor(app: App) {
@@ -36,9 +38,9 @@ export class Talk {
     if (!final) return;
     this.listening = false; this.app.emit({ type: 'listen', on: false });
     if (!text.trim()) return this.rearm();
-    const before = this.app.history.length;
-    await this.app.send(text).catch(() => {});
-    const reply = this.app.history.slice(before).filter((l) => l.who === 'bot').map((l) => l.text).join('\n');
+    const before = this.app.history.length, busy = this.app.running; // say so, rather than drop it, while a scheduled task runs
+    if (busy) this.app.emit({ type: 'status', text: BUSY }); else await this.app.send(text).catch(() => {});
+    const reply = busy ? BUSY : this.app.history.slice(before).filter((l) => l.who === 'bot').map((l) => l.text).join('\n');
     this.speaking = true;
     try { await this.#say(speakable(reply)); } finally { this.speaking = false; }
     this.rearm();

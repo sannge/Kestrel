@@ -41,3 +41,38 @@ test('a message with no API key gets an error, not silence', async (t) => {
   assert.ok(events.some((e) => e.type === 'error'), 'an error event');
   assert.equal(app.running, false);
 });
+
+test('the audit check is done once, then kept up to date as Kestrel appends', () => {
+  const dir = tmp(), file = nodePath.join(dir, 'a.jsonl'), a = new Audit(file);
+  a.write({ kind: 'turn', note: 'one' });
+  assert.deepEqual(a.verified, { ok: true, lines: 1 });
+  a.write({ kind: 'turn', note: 'two' }); a.write({ kind: 'turn', note: 'three' });
+  assert.deepEqual(a.verified, verify(file), 'the same answer as a full walk');
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('a scheduled task that errored is not announced as finished', async (t) => {
+  const dir = tmp(), saved = process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_API_KEY;
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'api', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
+  const app = new App(dir), notes: string[] = [];
+  t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); if (saved) process.env.ANTHROPIC_API_KEY = saved; });
+  try { if (app.brain()) return t.skip('this machine has an Anthropic key in its keychain'); } catch { /* expected: no key */ }
+  app.notice = (text: string) => void notes.push(text);
+  const at = new Date(Date.now() + 60_000);
+  app.jobs.add('task', 'tidy the notes', at.toISOString());
+  app.tick(new Date(at.getTime() + 1000));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(notes, ["Scheduled task didn't finish: tidy the notes"]);
+});
+
+test('speaking while a task runs is answered aloud, not dropped', async () => {
+  const { Talk } = await import('../src/core/talk.ts'), { EventEmitter } = await import('node:events');
+  const said: string[] = [], events: { type: string; text?: string }[] = [];
+  const screen = Object.assign(new EventEmitter(), { call: async (what: string, a: { text?: string }) => { if (what === 'say' && a.text) said.push(a.text); } });
+  const app = { screen, running: true, history: [], settings: { wake: false }, emit: (e: { type: string }) => events.push(e), send: async () => { throw new Error('Still working on the last message.'); } };
+  const talk = new Talk(app as never);
+  talk.listening = true; screen.emit('heard', { text: 'what time is it', final: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(events.some((e) => e.type === 'status' && /still working/i.test(e.text!)));
+  assert.match(said.join(' '), /still working/i);
+});

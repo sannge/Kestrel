@@ -64,8 +64,8 @@ export function math(src, display = false) {
       if (name === 'frac') return `<mfrac>${atom()}${atom()}</mfrac>`;
       if (name === 'sqrt') return `<msqrt>${atom()}</msqrt>`;
       if (name === 'text' && s[i] === '{') { const e = s.indexOf('}', i), t = s.slice(i + 1, e < 0 ? undefined : e); i = e < 0 ? s.length : e + 1; return `<mtext>${esc(t)}</mtext>`; }
-      if (SYM[name]) return `<mi>${SYM[name]}</mi>`;
-      return `<mo>${esc(OPS[name] ?? (name.length === 1 ? name : `\\${name}`))}</mo>`;
+      if (Object.hasOwn(SYM, name)) return `<mi>${SYM[name]}</mi>`;
+      return `<mo>${esc(Object.hasOwn(OPS, name) ? OPS[name] : name.length === 1 ? name : `\\${name}`)}</mo>`;
     }
     const n = /^\d+(\.\d+)?/.exec(s.slice(i));
     if (n) { i += n[0].length; return `<mn>${n[0]}</mn>`; }

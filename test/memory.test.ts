@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { Memory } from '../src/memory/store.ts';
-import { HashEmbedder } from '../src/memory/embed.ts';
+import http from 'node:http';
+import { HashEmbedder, HttpEmbedder, type Embedder } from '../src/memory/embed.ts';
 import { chunkMarkdown } from '../src/memory/chunk.ts';
 import { evaluate } from '../bench/memory-eval.ts';
 
@@ -45,4 +46,47 @@ test('hybrid search beats plain word matching on the fixed eval set', async () =
   const r = await evaluate(corpus);
   const k = r.kestrel.all, b = r.baseline.all;
   assert.ok(k.recall5 >= b.recall5 && k.mrr > b.mrr && r.kestrel.paraphrase.recall5 >= r.baseline.paraphrase.recall5, JSON.stringify(r));
+});
+
+test('one note that fails is skipped, an empty note embeds nothing, and syncs take turns', async () => {
+  const dir = tmp(), notes = nodePath.join(dir, 'Notes'), hash = new HashEmbedder(64), calls: number[] = [];
+  const embedder: Embedder = { id: 'picky', dim: 64, embed: async (t) => { calls.push(t.length); if (!t.length || t.some((x) => x.includes('BOOM'))) throw new Error('nope'); return hash.embed(t); } };
+  const err = console.error; console.error = () => {};
+  try {
+    fs.mkdirSync(notes);
+    fs.writeFileSync(nodePath.join(notes, 'bad.md'), 'BOOM'); fs.writeFileSync(nodePath.join(notes, 'empty.md'), '');
+    fs.writeFileSync(nodePath.join(notes, 'good.md'), 'The Civic needs an oil change.');
+    const m = new Memory({ dbFile: nodePath.join(dir, 'm.db'), notesDir: notes, embedder });
+    assert.deepEqual(await m.sync(), { indexed: 2, removed: 0 }, 'the good and the empty note are indexed');
+    assert.ok(!calls.includes(0), 'an empty note never asks for vectors');
+    assert.equal((await m.search('oil change'))[0]?.path, 'good.md');
+    const a = m.sync(), b = m.sync(), c = m.sync();
+    assert.equal(b, c, 'calls during a sync share the one that runs after it');
+    await Promise.all([a, b]);
+    m.close();
+  } finally { console.error = err; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a fact is stamped with the local time, like its note', async () => {
+  const dir = tmp(), tz = process.env.TZ; process.env.TZ = 'America/New_York';
+  try {
+    const m = new Memory({ dbFile: nodePath.join(dir, 'm.db'), notesDir: nodePath.join(dir, 'Notes') });
+    const rel = await m.remember('Dentist moved', new Date('2026-11-29T03:45:00Z')); // 22:45 on the 28th in New York
+    assert.equal(rel, 'inbox/2026-11-28.md'); assert.match(fs.readFileSync(nodePath.join(dir, 'Notes', rel), 'utf8'), /Dentist moved _\(22:45\)_/);
+    m.close();
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an embeddings server whose vectors are the wrong size or count is refused clearly', async (t) => {
+  let reply: unknown = {};
+  const srv = http.createServer((_q, res) => res.end(JSON.stringify(reply)));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => srv.close());
+  const e = new HttpEmbedder({ url: `http://127.0.0.1:${(srv.address() as { port: number }).port}/v1`, model: 'm', dim: 4 });
+  reply = { data: [{ index: 0, embedding: [1, 2, 3] }] };
+  await assert.rejects(e.embed(['a']), /vectors of size 3, but Settings says 4/);
+  reply = { data: [] };
+  await assert.rejects(e.embed(['a']), /0 vectors for 1 texts/);
+  reply = { data: [{ index: 0, embedding: [1, 2, 3, 4] }] };
+  assert.equal((await e.embed(['a']))[0]!.length, 4);
 });

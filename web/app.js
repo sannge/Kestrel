@@ -104,7 +104,8 @@ function onEvent(e) {
 /** After a restart (or a reload), the chat so far comes back as it was. */
 async function restore() {
   restored = true; if (log.querySelector('.msg, .ask')) return;
-  for (const l of await api('/api/history').catch(() => [])) { if (l.who === 'user') say('user', l.text); else { botBubble(); botText = l.text; endBot(true); } }
+  const lines = await api('/api/history').catch(() => []);
+  lines.forEach((l, k) => { if (l.who === 'user') say('user', l.text); else { botBubble(); botText = l.text; if (state?.running && k === lines.length - 1) render(); else endBot(true); } }); // a reply still going stays open
   log.scrollTop = log.scrollHeight;
 }
 async function refresh() {
@@ -123,8 +124,9 @@ async function refresh() {
 
 async function send(text) {
   text = text.trim(); if (!text || state?.running) return;
+  if (state) state.running = true; // a second click before the turn event would only get a 409
   const m = say('user', text); input.value = ''; input.style.height = '';
-  try { await api('/api/send', { text }); } catch (e) { m.remove(); input.value = text; sayError(e.message); }
+  try { await api('/api/send', { text }); } catch (e) { if (state) state.running = false; m.remove(); input.value = text; sayError(e.message); }
 }
 $('#composer').onsubmit = (ev) => { ev.preventDefault(); send(input.value); };
 input.onkeydown = (ev) => {
@@ -132,12 +134,13 @@ input.onkeydown = (ev) => {
   if (ev.key === 'Escape' && state?.running) stop();
 };
 input.oninput = () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-const stop = () => api('/api/stop', {}).then(() => { say('status', 'Stopped.'); input.focus(); });
+const stop = () => api('/api/stop', {}).then(() => { say('status', 'Stopped.'); input.focus(); }, (e) => sayError(e.message));
 $('#stop').onclick = stop;
 $('#new').onclick = async () => {
   if (log.querySelector('.msg, .ask') && !confirm('Start a new chat? This one will be cleared.')) return;
   if (voice.on) voice.stop(); // a new chat starts with nothing from the old one, voice included
-  await api('/api/new', {}); log.replaceChildren(hello); $('#activity').replaceChildren(); steps.clear(); bot = null; input.focus();
+  try { await api('/api/new', {}); } catch (e) { return sayError(e.message); }
+  log.replaceChildren(hello); $('#activity').replaceChildren(); steps.clear(); bot = null; botText = ''; heard = null; input.focus();
 };
 $('#connect button').onclick = openSettings;
 for (const r of document.querySelectorAll('[data-rail]')) r.onclick = () => { const on = $(`.rail.${r.dataset.rail}`).classList.toggle('open'); r.setAttribute('aria-expanded', on); };
@@ -196,4 +199,10 @@ vbtn.onclick = () => (state?.localTalk && state.settings.talk !== 'live' ? api('
 
 const events = new EventSource('/api/events');
 events.onmessage = (m) => onEvent(JSON.parse(m.data));
-events.onopen = () => refresh().catch((e) => sayError(e.message)); // first open and every reconnect: catch up on what was missed
+let opened = false;
+events.onopen = () => { // first open and every reconnect: catch up on what was missed, text streamed in the gap included
+  if (opened) { log.replaceChildren(hello); bot = null; botText = ''; heard = null; restored = false; }
+  opened = true; refresh().catch((e) => sayError(e.message));
+};
+// A restarted Kestrel answers 403 to this window's old session, and EventSource then gives up for good (readyState 2).
+events.onerror = () => { if (events.readyState === 2) { endBot(); sayError('Lost Kestrel. Reopen it from its icon.'); } };

@@ -21,6 +21,7 @@ export function redact(v: unknown, depth = 0): unknown {
 export class Audit {
   readonly file: string;
   #prev: string;
+  #verified?: Verified;
   constructor(file: string) {
     this.file = file;
     fs.mkdirSync(nodePath.dirname(file), { recursive: true });
@@ -33,11 +34,15 @@ export class Audit {
     const body = canonical({ ...redact(e) as object, at: new Date().toISOString() });
     this.#prev = hash(this.#prev, body);
     fs.appendFileSync(this.file, `${JSON.stringify({ body, hash: this.#prev })}\n`, { mode: 0o600 });
+    if (this.#verified?.ok) this.#verified = { ok: true, lines: this.#verified.lines + 1 }; // each line chains onto the last
   }
+  /** verify() once, then kept up to date as this (the only) writer appends, so the window's state stays cheap. */
+  get verified(): Verified { return (this.#verified ??= verify(this.file)); }
 }
 
 /** Walks the chain from the start: ok, or the first line that was changed, removed or added out of order. */
-export function verify(file: string): { ok: boolean; lines: number; brokenAt?: number } {
+export interface Verified { ok: boolean; lines: number; brokenAt?: number }
+export function verify(file: string): Verified {
   if (!fs.existsSync(file)) return { ok: true, lines: 0 };
   let prev = GENESIS, n = 0;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {

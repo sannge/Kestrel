@@ -45,15 +45,18 @@ export function accountRoutes(app: App) {
     if (path === '/api/accounts/test') return ['claude', 'chatgpt', 'gemini'].includes(b.id) ? [200, await runCheck(b.id as CheckId)] : [400, {}];
     if (id !== 'claude' && id !== 'chatgpt') return [400, {}];
     switch (path) {
-      case '/api/accounts/login':
+      case '/api/accounts/login': {
         logins.get(id)?.cancel();
-        const login = startLogin(id, ({ url, ...e }) => {
+        let login: Login | undefined; // unset only during startLogin's own first 'started' event
+        login = startLogin(id, ({ url, ...e }) => {
+          if (login && logins.get(id) !== login) return; // a cancelled earlier sign-in: never report over the newer one
           if (url) pages.set(id, url);
-          if ((e.state === 'done' || e.state === 'failed') && logins.get(id) === login) logins.delete(id); // not a newer sign-in's
+          if (e.state === 'done' || e.state === 'failed') logins.delete(id);
           app.emit({ type: 'login', ...e });
         });
         logins.set(id, login);
         return [202, {}];
+      }
       case '/api/accounts/open': { const u = pages.get(id); if (!u || !isProviderPage(u)) return [404, {}]; openExternal(u); return [200, {}]; }
       case '/api/accounts/code': logins.get(id)?.code(String(b.code ?? '').slice(0, 2000)); return [200, {}];
       case '/api/accounts/cancel': logins.get(id)?.cancel(); return [200, {}];

@@ -54,7 +54,11 @@ export class HttpEmbedder implements Embedder {
     });
     if (!res.ok) throw new Error(`Embeddings endpoint answered ${res.status}.`);
     const body = (await res.json()) as { data: { embedding: number[]; index: number }[] };
-    return body.data.sort((a, b) => a.index - b.index).map((d) => Float32Array.from(d.embedding));
+    const data = Array.isArray(body?.data) ? body.data : [];
+    if (data.length !== texts.length) throw new Error(`The embedding server returned ${data.length} vectors for ${texts.length} texts.`);
+    const bad = data.find((d) => !Array.isArray(d.embedding) || d.embedding.length !== this.dim);
+    if (bad) throw new Error(`The embedding server returned vectors of size ${Array.isArray(bad.embedding) ? bad.embedding.length : 0}, but Settings says ${this.dim}.`);
+    return data.sort((a, b) => a.index - b.index).map((d) => Float32Array.from(d.embedding));
   }
 }
 

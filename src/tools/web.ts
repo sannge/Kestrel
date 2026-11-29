@@ -7,15 +7,17 @@ import { clip, defineTool } from './tool.ts';
 
 const MAX_BYTES = 2_000_000, MAX_HOPS = 5;
 
-export function get(url: URL, signal: AbortSignal): Promise<{ status: number; location?: string; type: string; body: string }> {
+/** One GET, at most MAX_BYTES (cut: there was more) and ms of silence. */
+export function get(url: URL, signal: AbortSignal, ms = 20_000): Promise<{ status: number; location?: string; type: string; body: string; cut: boolean }> {
   const lib = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
     const req = lib.get(url, { lookup: pinnedLookup, signal, headers: { 'user-agent': 'Kestrel/0.1 (personal assistant)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' } }, (res) => {
-      const chunks: Buffer[] = []; let size = 0;
-      res.on('data', (c: Buffer) => { size += c.length; if (size > MAX_BYTES) res.destroy(); else chunks.push(c); });
-      res.on('close', () => resolve({ status: res.statusCode ?? 0, location: res.headers.location, type: String(res.headers['content-type'] ?? ''), body: Buffer.concat(chunks).toString('utf8') }));
+      const chunks: Buffer[] = []; let size = 0, cut = false;
+      res.on('data', (c: Buffer) => { size += c.length; if (size > MAX_BYTES) { cut = true; res.destroy(); } else chunks.push(c); });
+      res.on('close', () => resolve({ status: res.statusCode ?? 0, location: res.headers.location, type: String(res.headers['content-type'] ?? ''), body: Buffer.concat(chunks).toString('utf8'), cut }));
       res.on('error', reject);
     });
+    req.setTimeout(ms, () => req.destroy(new Error(`timed out after ${Math.round(ms / 1000)}s`)));
     req.on('error', reject);
   });
 }
@@ -43,7 +45,7 @@ export const fetchUrl = defineTool({
       }
       ctx.taint.markUntrusted(at.hostname);
       const text = /html/i.test(r.type) ? htmlToText(r.body) : r.body;
-      return `<untrusted source="${at.href}" status="${r.status}">\n${clip(text)}\n</untrusted>`;
+      return `<untrusted source="${at.href}" status="${r.status}">\n${clip(text)}\n</untrusted>${r.cut ? `\n(The page was cut: only its first ${MAX_BYTES / 1e6} MB was read.)` : ''}`;
     }
     return `Too many redirects from ${url}.`;
   },

@@ -25,6 +25,7 @@ export interface SessionOpts {
 }
 export interface CallResult { ok: boolean; text: string; pictures?: Picture[] }
 export const MAX_STEPS = 25, MAX_REPEATS = 2;
+const aborted = (s: AbortSignal) => new Promise<never>((_, reject) => (s.aborted ? reject(s.reason) : s.addEventListener('abort', () => reject(s.reason), { once: true })));
 
 export class Session extends EventEmitter<{ event: [KEvent] }> {
   readonly taint = new Taint();
@@ -69,12 +70,12 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
     if (v.level === 'ask' && !(await this.approvals.ask(name, args, v.reason, signal))) return this.#end(id, name, args, false, signal.aborted ? 'Stopped: the user pressed Stop.' : 'The user said no (or did not answer), so this did not run.');
     if (signal.aborted) return this.#end(id, name, args, false, 'Stopped: the user pressed Stop.');
 
-    const timer = AbortSignal.timeout(this.#o.stepTimeoutMs ?? 150_000);
-    try {
-      const out = await tool.run(args, { ...ctx, signal: AbortSignal.any([signal, timer]) }), o = typeof out === 'string' ? { text: out } : out;
+    const timer = AbortSignal.timeout(this.#o.stepTimeoutMs ?? 150_000), stop = AbortSignal.any([signal, timer]);
+    try { // a tool that ignores the signal (say, a read stuck on a pipe) still ends the step on Stop or the timeout
+      const out = await Promise.race([tool.run(args, { ...ctx, signal: stop }), aborted(stop)]), o = typeof out === 'string' ? { text: out } : out;
       return { ...this.#end(id, name, args, true, o.text), ...(o.pictures?.length ? { pictures: o.pictures } : {}) };
     } catch (e) {
-      return this.#end(id, name, args, false, timer.aborted ? 'That step took too long and was stopped.' : `It failed: ${(e as Error).message}`);
+      return this.#end(id, name, args, false, signal.aborted ? 'Stopped: the user pressed Stop.' : timer.aborted ? 'That step took too long and was stopped.' : `It failed: ${(e as Error).message}`);
     } finally {
       if (JSON.stringify(this.taint.state) !== before) this.send({ type: 'taint', ...this.taint.state });
     }

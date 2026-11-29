@@ -10,8 +10,9 @@ import { Audit } from '../src/audit/log.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
 import { TOOLS, type Tool } from '../src/tools/index.ts';
 import { systemPrompt } from '../src/brains/brain.ts';
-import { parseResults } from '../src/tools/web.ts';
-import { ToolServers, toZod, withSecrets } from '../src/tools/servers.ts';
+import http from 'node:http';
+import { get, parseResults } from '../src/tools/web.ts';
+import { ToolServers, toZod, uniqueNames, withSecrets, wrapTool } from '../src/tools/servers.ts';
 
 function setup(t: { after: (f: () => void | Promise<void>) => void }, answer = true, extra: Tool[] = []) {
   const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-tools-')));
@@ -61,6 +62,10 @@ test('search_files finds names and lines but never reads keys', async (t) => {
   assert.doesNotMatch(r.text, /secret|id_rsa/);
   assert.ok(s.taint.state.private.length && s.taint.state.untrusted.length, 'what it found is private, and outside the notes untrusted');
   assert.match((await s.call('search_files', { folder: '~/.ssh', text: 'key' })).text, /^Blocked/);
+  const n = setup(t); fs.mkdirSync(nodePath.join(n.home, 'Notes', 'a'), { recursive: true }); fs.writeFileSync(nodePath.join(n.home, 'Notes', 'a', 'x.md'), 'invoice');
+  assert.match((await n.s.call('search_files', { folder: '~/Notes', text: 'invoice' })).text, /x\.md/);
+  await n.s.call('search_files', { folder: '~/Notes/a', text: 'invoice' });
+  assert.equal(n.s.taint.state.untrusted.length, 0, 'the notes folder (and folders in it) are the user\'s own');
 });
 
 test('open asks every time and refuses installers and scripts', async (t) => {
@@ -85,6 +90,21 @@ test('tool server schemas and keys', () => {
   assert.equal(toZod({ type: 'string' }).safeParse({ any: 1 }).success, true, 'an odd schema falls back to any object');
   assert.deepEqual(withSecrets({ A: 'Bearer keychain:gh', B: 'plain' }, (n) => (n === 'mcp_gh' ? 'tok' : null)), { A: 'Bearer tok', B: 'plain' });
   assert.throws(() => withSecrets({ A: 'keychain:missing' }, () => null), /isn't saved/);
+  assert.deepEqual(withSecrets({ A: 'keychain:GITHUB' }, (n) => (n === 'mcp_github' ? 'tok' : null)), { A: 'tok' }, 'any case finds the lowercase key');
+  const real = ['files.read', 'files_read', `${'x'.repeat(60)}a`, `${'x'.repeat(60)}b`];
+  const names = uniqueNames(real.map((n) => wrapTool('srv', { name: n, inputSchema: {} }, false, async () => ({}))), real).map((x) => x.name);
+  assert.equal(new Set(names).size, 4, `no two tools share a name: ${names}`); assert.equal(names[0], 'srv__files_read');
+  assert.ok(names.every((n) => n.length <= 50));
+});
+
+test('fetch_url gives up on a silent server and says when a page was cut', async (t) => {
+  const srv = http.createServer((req, res) => { if (req.url === '/big') res.end(Buffer.alloc(2_100_000, 'a')); /* else: never answers */ });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`, signal = new AbortController().signal;
+  await assert.rejects(get(new URL(`${base}/hang`), signal, 200), /timed out/);
+  const r = await get(new URL(`${base}/big`), signal);
+  assert.ok(r.cut && r.body.length <= 2_000_000);
 });
 
 test("the user's own tool server: tools join the list, ask first, can't replace Kestrel's, and reply untrusted", async (t) => {
@@ -135,6 +155,13 @@ test('reminders and scheduled tasks: times, repeats, late runs and the yes a tas
   assert.equal(jobs.list.some((j) => j.id === once.id), false, 'a one-off leaves the list');
   assert.deepEqual(jobs.due(new Date('2026-11-30T16:00:00')), [], 'a task missed by hours is skipped');
   assert.equal(new Date(new Jobs(file).list[0]!.at).getDate(), 1, 'and moves on to the next weekday, saved');
+  const tz = process.env.TZ; process.env.TZ = 'America/New_York'; // clocks spring forward at 02:00 on 2026-03-08
+  try {
+    const dst = new Jobs(nodePath.join(dir, 'dst.json'));
+    dst.add('remind', 'pills', '2026-03-07T02:30', 'day', new Date('2026-03-07T01:00'));
+    dst.due(new Date('2026-03-07T02:31')); dst.due(new Date(dst.list[0]!.at));
+    assert.equal(new Date(dst.list[0]!.at).getHours(), 2, 'after the missing hour, a 02:30 repeat goes back to 02:30');
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
 
   const { s, asked } = setup(t, false);
   assert.match((await s.call('remind_me', { text: 'xy', at: '2030-01-01T09:00' })).text, /not available/, 'no schedule, no reminders');

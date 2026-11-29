@@ -34,19 +34,34 @@ const NO_WRITE = [
   /(^|\/)\.config\/(fish|autostart|autostart-scripts|systemd|environment\.d|git|plasma-workspace\/(env|shutdown))(\/|$)/,
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.(desktop|app|plist|lnk|url|scr)(\/|$)/,
   /(^|\/)library\/(launchagents|launchdaemons|startupitems|preferences|keychains|application support\/com\.apple)(\/|$)/,
-  /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)jarvis\/(skills|data)(\/|$)/, /(^|\/)(library\/application support|appdata\/roaming|\.local\/share|\.config)\/kestrel(\/|$)/, /(^|\/)appdata\/local\/programs(\/|$)/, /(^|\/)crontab$/, /\/start menu\/programs\/startup(\/|$)/,
+  /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)jarvis\/(skills|data)(\/|$)/, /(^|\/)(library\/application support|appdata\/roaming|\.local\/share|\.config)\/kestrel(\/|$)/, /(^|\/)appdata\/local\/programs(\/|$)/, /(^|\/)crontab$/, /\/site-packages\/[^/]*\.pth$/, /\/start menu\/programs\/startup(\/|$)/,
   /(^|\/)documents\/(windows)?powershell\/.*profile\.ps1$/, /^[a-z]:\/(windows|program files( \(x86\))?|programdata)(\/|$)/,
+];
+/** Where the secrets and private data above live under home: reading all of a folder above one of these reaches it. */
+const SECRET_ROOTS = [
+  '.ssh', '.gnupg', '.aws', '.azure', '.pki', '.password-store', '.tauri', '.gg', '.kube/config', '.docker/config.json', '.netrc', '.npmrc',
+  '.pypirc', '.git-credentials', '.pgpass', '.my.cnf', '.config/gh', '.config/gcloud', '.config/op', '.config/anthropic', '.config/hub',
+  '.config/kestrel', '.config/google-chrome', '.config/chromium', '.claude/.credentials.json', '.claude.json', '.codex/auth.json', '.env',
+  '.bash_history', '.zsh_history', '.zsh_sessions', '.local/share/keyrings', '.local/share/kwalletd', '.local/share/kestrel', '.mozilla',
+  'library/keychains', 'library/cookies', 'library/containers', 'library/group containers', 'library/mail', 'library/messages', 'library/safari',
+  'library/calendars', 'library/photos', 'library/accounts', 'library/application support/com.apple.tcc', 'library/application support/kestrel',
+  'library/application support/google/chrome', 'library/application support/firefox', 'pictures/photos library.photoslibrary', 'music/music',
+  'appdata/roaming/microsoft', 'appdata/local/microsoft/credentials', 'appdata/local/packages', 'appdata/local/google/chrome', 'appdata/roaming/kestrel',
+  'appdata/roaming/mozilla', 'jarvis/data',
 ];
 const SYSTEM = /^\/(system|usr|bin|sbin|etc|private\/(etc|var)|library|applications|var|opt|cores|boot|dev|proc|sys|lib|lib64|root|snap)(\/|$)/;
 
 /** An absolute, normalized, forward-slash path: "~" and relative paths resolve against home (or cwd). */
 export function resolvePath(p: string, home: string, cwd = home): string {
-  const s = trimWin(slash(p).trim()), h = slash(home), c = slash(cwd);
-  const abs = s === '~' ? h : s.startsWith('~/') ? posix.join(h, s.slice(2)) : isAbs(s) ? s : posix.join(c, s);
+  const s = trimWin(slash(p).trim()).replace(/^\/\/[?.]\/(?=[a-z]:)/i, ''), h = slash(home), c = slash(cwd); // \\?\C:\x is C:\x
+  // C:x is relative to the folder Windows keeps for drive C: the current folder if it's on C:, else (as a best guess) the drive's root.
+  const drive = /^[a-z]:(?!\/)/i.test(s) && /^[a-z]:\//i.test(h) ? s.slice(0, 2) : '';
+  const rel = drive ? (fold(c).startsWith(fold(drive)) ? posix.join(c, s.slice(2)) : posix.join(drive + '/', s.slice(2))) : null;
+  const abs = rel ?? (s === '~' ? h : s.startsWith('~/') ? posix.join(h, s.slice(2)) : isAbs(s) ? s : posix.join(c, s));
   return (isUnc(s) ? '/' : '') + posix.normalize(abs).replace(/(.)\/$/, '$1');
 }
 /** \\host\share (or //host/share): another computer, reached over SMB, which leaks the name and a login hash. */
-export const isUnc = (p: string): boolean => /^\/\/[^/]/.test(slash(p).trim());
+export const isUnc = (p: string): boolean => /^\/\/[^/]/.test(slash(p).trim()) && !/^\/\/[?.]\/[a-z]:/i.test(slash(p).trim());
 const UNC = (p: string) => ask(`${p} is on another computer's network share.`);
 const relTo = (abs: string, home: string): string => (abs === home ? '' : abs.startsWith(home + '/') ? abs.slice(home.length + 1) : abs);
 
@@ -106,6 +121,12 @@ export function inReadOnly(abs: string, home: string, readOnly: string[] = []): 
 }
 export const READ_ONLY_REASON = 'That folder is read-only evidence, so nothing in it may change.';
 
+/** The first secret or private place inside the folder `abs`, following links, if there is one. */
+function secretBelow(abs: string, home: string): string | null {
+  const mine = [abs, realOf(abs)].map(fold), homes = [...new Set([slash(home), realOf(slash(home))].map(fold))];
+  for (const r of SECRET_ROOTS) for (const h of homes) if (mine.some((a) => `${h}/${r}`.startsWith(a + '/'))) return `~/${r}`;
+  return null;
+}
 export interface ReadOpts { recursive?: boolean; cwd?: string }
 export function checkRead(p: string, home: string, { recursive = false, cwd }: ReadOpts = {}): Verdict & { path: string } {
   const abs = resolvePath(p, home, cwd);
@@ -113,6 +134,8 @@ export function checkRead(p: string, home: string, { recursive = false, cwd }: R
   if (isSecretPath(abs, home)) return { ...block(`${p} holds passwords or keys, so I never read it.`), path: abs };
   if (isPrivatePath(abs, home)) return { ...block(`${p} is another app's private data.`), path: abs };
   if (recursive && isBroad(abs, home)) return { ...block(`Searching all of ${p || '/'} reaches into every app's data. Pick a specific folder.`), path: abs };
+  const inside = recursive ? secretBelow(abs, home) : null;
+  if (inside) return { ...block(`${p} holds ${inside}, which keeps passwords, keys or another app's data, so I never read all of it.`), path: abs };
   return { ...safe(), path: abs };
 }
 
@@ -141,5 +164,7 @@ export function checkWrite(p: string, home: string, { exists = false, own = null
   }
   // Overwriting in the notes or a project folder is the middle tier (backed up first, and git can undo a project); anywhere else it asks.
   const name = relTo(abs, slash(home)) || abs, ns = notes ? [resolvePath(notes, home)].flatMap((d) => [d, realOf(d)]).map((d) => fold(slash(d))) : [];
+  // AGENTS.md and Skills/ go into every later chat's instructions, so even a new one asks (save_skill is the reviewed way in).
+  if ([abs, realOf(abs)].map(fold).some((a) => ns.some((d) => a === `${d}/agents.md` || a.startsWith(`${d}/skills/`)))) return { ...ask(`Change ${name}? Your standing notes and skills go into every chat.`), path: abs };
   return { ...(!exists ? safe() : [abs, realOf(abs)].map(fold).some((a) => ns.some((d) => a.startsWith(d + '/'))) || repoRoot(nodePath.posix.dirname(abs)) ? review(`Overwrite ${name} (backed up first)?`) : ask(`Overwrite ${name}?`)), path: abs };
 }

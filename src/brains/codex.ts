@@ -54,6 +54,7 @@ export class CodexBrain implements Brain {
         else if (e.type === 'turn.failed' || e.type === 'error') s.send({ type: 'status', text: `ChatGPT stopped: ${e.error?.message ?? e.message}` });
       });
       child.on('close', (code) => (code === 0 || signal.aborted || child.killed ? resolve() : reject(new Error(`Codex exited with ${code}. ${/login|auth/i.test(err) ? 'Sign in to ChatGPT in Settings.' : err.trim().split('\n').at(-1) ?? ''}`))));
+      child.stdin.on('error', () => { /* Codex quit before reading it all (EPIPE): 'close' above settles the turn */ });
       child.stdin.end(prompt);
     }));
   }

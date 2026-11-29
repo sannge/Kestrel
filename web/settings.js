@@ -18,14 +18,23 @@ export function settings({ $, el, api, toast, getState, refresh }) {
     r.signin = button('Sign in', () => api('/api/accounts/login', { id: a.id }).catch((e) => toast(e.message)), 'primary');
     r.signout = button('Sign out', async () => pill(r, (await api('/api/accounts/logout', { id: a.id }))[a.id]));
     r.open = button('Open sign-in page', () => api('/api/accounts/open', { id: a.id }));
-    r.code = el('div', 'row hidden'); r.code.append(code, button('Submit code', () => { api('/api/accounts/code', { id: a.id, code: code.value }).catch((e) => (r.msg.textContent = e.message)); code.value = ''; }));
+    const submit = button('Submit code', () => { api('/api/accounts/code', { id: a.id, code: code.value }).catch((e) => (r.msg.textContent = e.message)); code.value = ''; });
+    code.onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); submit.click(); } };
+    r.code = el('div', 'row hidden'); r.code.append(code, submit);
     r.login.append(r.open, button('Cancel', () => api('/api/accounts/cancel', { id: a.id })));
     const head = el('div', 'row'), acts = el('div', 'row');
     head.append(el('b', '', a.name), r.status);
     acts.append(r.signin, Object.assign(button('Test', () => test(a.id, r.msg)), { ariaLabel: `Test ${a.name}` }), r.signout);
     r.box.append(head, acts, r.login, r.code, r.msg); $('#conns').append(r.box); rows.set(a.id, r);
   }
-  $('#gemini-test').onclick = async () => { if (form.gemini.value) { await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value }); form.gemini.value = ''; $('#k-gemini').textContent = 'saved'; } test('gemini', $('#gemini-msg')); };
+  $('#gemini-test').onclick = async () => {
+    if (form.gemini.value) {
+      try { await api('/api/key', { name: 'gemini_api_key', value: form.gemini.value }); } catch (e) { return Object.assign($('#gemini-msg'), { textContent: e.message, className: 'small bad' }); }
+      form.gemini.value = ''; $('#k-gemini').textContent = 'saved';
+    }
+    test('gemini', $('#gemini-msg'));
+  };
+  $('#settings-close').onclick = () => dlg.close();
 
   const embedShown = () => $('#embed-endpoint').classList.toggle('hidden', form.embedKind.value !== 'endpoint');
   form.embedKind.onchange = embedShown;

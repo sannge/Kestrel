@@ -5,15 +5,25 @@ const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 export class Voice {
   constructor({ api, onState, onLevel, onHeard, onSaid, onTurnEnd }) { Object.assign(this, { api, onState, onLevel, onHeard, onSaid, onTurnEnd }); this.ws = null; }
-  get on() { return !!this.ws; }
+  get on() { return !!this.ws || this.starting; }
 
+  /** A stop() while this is still connecting cancels it: each await checks, and a mic it already got is let go. */
   async start() {
+    if (this.on) return;
+    this.starting = true; this.cancelled = false;
+    try { await this.#start(); } finally { this.starting = false; }
+  }
+  async #start() {
     this.onState('connecting'); this.handle = null;
     const live = await this.api('/api/live/start', {});
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    if (this.cancelled) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    if (this.cancelled) return stream.getTracks().forEach((t) => t.stop());
+    this.stream = stream;
     this.inCtx = new AudioContext({ sampleRate: 16000 });
     this.outCtx = new AudioContext({ sampleRate: 24000 });
     await this.inCtx.audioWorklet.addModule('/mic.js');
+    if (this.cancelled) return;
     const mic = new AudioWorkletNode(this.inCtx, 'mic');
     this.inCtx.createMediaStreamSource(this.stream).connect(mic);
     this.playing = new Set(); this.next = 0;
@@ -30,7 +40,7 @@ export class Voice {
       if (this.ws !== ws || this.resuming || (e.code !== 1000 && this.#resume())) return;
       this.stop(); if (e.code !== 1000) this.onState('error', e.reason || 'Voice connection closed.');
     };
-    ws.onmessage = async (e) => this.#message(JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()));
+    ws.onmessage = async (e) => { const m = JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()); if (this.ws === ws) this.#message(m); };
   }
   /** Google ends a Live connection after a while: carry on in a new one from the last saved point, so a long talk keeps going. */
   #resume() {
@@ -56,12 +66,13 @@ export class Voice {
     if (c?.turnComplete) this.onTurnEnd();
     if (m.toolCall) {
       this.onState('working');
-      const functionResponses = [];
+      const ws = this.ws, functionResponses = [];
       for (const f of m.toolCall.functionCalls ?? []) {
         const r = await this.api('/api/live/tool', { name: f.name, args: f.args ?? {} }).catch((e) => ({ ok: false, text: e.message }));
         functionResponses.push({ id: f.id, name: f.name, response: r.ok ? { output: r.text } : { error: r.text } });
       }
-      this.ws?.send(JSON.stringify({ toolResponse: { functionResponses } }));
+      if (this.ws !== ws) return; // stopped (or moved to a new connection) while the tools ran
+      ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
       this.onState('listening');
     }
   }
@@ -77,11 +88,12 @@ export class Voice {
   #hush() { for (const s of this.playing ?? []) s.stop(); this.playing?.clear(); this.next = 0; }
 
   stop() {
-    const ws = this.ws; this.ws = null; this.ready = false;
+    const ws = this.ws; this.ws = null; this.ready = false; this.cancelled = true;
     ws?.close(1000);
     this.#hush();
     this.stream?.getTracks().forEach((t) => t.stop());
-    this.inCtx?.close(); this.outCtx?.close();
+    this.inCtx?.close().catch(() => {}); this.outCtx?.close().catch(() => {}); // closing a closed one rejects
+    this.stream = this.inCtx = this.outCtx = null;
     this.onLevel(0); this.onState('off');
   }
 }

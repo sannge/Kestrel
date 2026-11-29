@@ -9,8 +9,12 @@ import * as P from './programs.ts';
 
 export const progName = (v: string): string => slash(v).split('/').pop()!.toLowerCase().replace(/\.(exe|com|bat|cmd|ps1)$/, '');
 const isFlag = (v: string, win: boolean): boolean => /^-/.test(v) || (win && /^\/[a-z?][\w:-]{0,15}$/i.test(v));
-export const positionals = (args: Word[], win: boolean): Word[] => args.filter((a) => a.quoted || !isFlag(a.v, win));
-const has = (args: Word[], re: RegExp): boolean => args.some((a) => !a.quoted && re.test(a.v));
+/** Quotes don't hide a flag from the program (`"-rf"` is -rf); only words after `--` are positional whatever they look like. */
+export const positionals = (args: Word[], win: boolean): Word[] => {
+  const end = args.findIndex((a) => a.v === '--');
+  return args.filter((a, i) => (end >= 0 && i > end) || (i !== end && !isFlag(a.v, win)));
+};
+const has = (args: Word[], re: RegExp): boolean => args.some((a) => re.test(a.v));
 const lower = (args: Word[]) => args.map((a) => a.v.toLowerCase());
 
 export function isRecursive(name: string, args: Word[]): boolean {
@@ -20,8 +24,9 @@ export function isRecursive(name: string, args: Word[]): boolean {
 /** Which arguments name files the program reads; `null` when none do (echo, which ...). */
 export function pathArgs(name: string, args: Word[], win: boolean): Word[] | null {
   if ((P.READS_ARGS_NOT.has(name) && !(win && name === 'type')) || name === 'git' || P.SUB_LOOK[name] || P.VERSIONED.has(name) && args.every((a) => /^(-v|-V|--version|version)$/.test(a.v))) return null;
-  const pos = [...positionals(args, win), ...args.filter((a) => !a.quoted && /^--?[\w-]+=./.test(a.v)).map((a) => ({ ...a, v: a.v.slice(a.v.indexOf('=') + 1) }))];
-  if (name === 'find') { const i = args.findIndex((a) => !a.quoted && /^[-(!]/.test(a.v)); return (i < 0 ? args : args.slice(0, i)); }
+  const pos = [...positionals(args, win), ...args.filter((a) => /^--?[\w-]+=./.test(a.v)).map((a) => ({ ...a, v: a.v.slice(a.v.indexOf('=') + 1) })),
+    ...args.flatMap((a) => { const m = /^(?:-\w*|[^@=]*=)@(.+)$/.exec(a.v); return m ? [{ ...a, v: m[1]!.replace(/;\w+=.*$/, '') }] : []; })]; // -d@file, -Fx=@file
+  if (name === 'find') { const i = args.findIndex((a) => /^[-(!]/.test(a.v)); return (i < 0 ? args : args.slice(0, i)); }
   const patternFirst = ['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq'].includes(name) && !has(args, /^(-e|-f|--regexp|--file)/);
   return patternFirst ? pos.slice(1) : pos;
 }
@@ -60,16 +65,20 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
   if (P.NEVER.has(name) || /^mkfs/.test(name)) return block(`${name} changes the system, disks, keychains or background jobs, so I never run it.`);
   if (P.RUNS_PACKAGES.has(name) || (P.SUB_LOOK[name] || P.INSTALLERS.has(name)) && P.INSTALL.test(pos[0]?.v ?? '')) return ask(`That installs, removes or runs a downloaded package with ${name}.`);
   if (P.SHELLS.has(name)) {
-    const i = args.findIndex((a) => !a.quoted && /^-[a-z]*c[a-z]*$/.test(a.v));
+    let i = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a.v));
+    if (i >= 0 && args[i + 1]?.v === '--') i++;
     if (i >= 0 && args[i + 1]) return worst(review(`That runs a new ${name} shell.`), classifyCommand(args[i + 1]!.v, ctx.home, { ...ctx.opts, cwd: ctx.cwd ?? undefined, win }, ctx.depth + 1));
     return part.pipeIn ? block(`That pipes text straight into ${name}, running code nobody has read.`) : review(`That runs a ${name} script.`);
   }
   if (P.WIN_SHELLS.has(name)) {
-    const line = low.join(' ');
-    if (/(^|\s)[-/](e|ec|enc|encodedcommand)(\s|$)/.test(line)) return block('That runs hidden (encoded) PowerShell.');
+    const line = low.join(' '), cmd = name === 'cmd';
+    // PowerShell takes any unambiguous start of a parameter's name: -e, -enco and -EncodedCommand are all one.
+    const opt = (a: string, full: string) => /^[-/][a-z]+$/.test(a) && full.startsWith(a.slice(1));
+    if (low.some((a) => a === '-ec' || a === '/ec' || opt(a, 'encodedcommand'))) return block('That runs hidden (encoded) PowerShell.');
     if (/\b(iex|invoke-expression|downloadstring|downloadfile|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)\b|-verb\s+runas/.test(line)) return block('That downloads and runs code.');
     if (part.pipeIn) return block(`That pipes text straight into ${name}, running code nobody has read.`);
-    const c = args.findIndex((a) => /^[-/](c|k|command)$/i.test(a.v));
+    const c = low.findIndex((a) => (cmd ? /^[-/][ck]$/.test(a) : opt(a, 'command')));
+    if (!cmd && c < 0 && !low.some((a) => opt(a, 'file'))) return ask(`That runs ${name} without -File or -Command, so I can't tell what it runs.`);
     if (c >= 0 && args[c + 1]) return worst(review(`That runs ${name}.`), classifyCommand(args.slice(c + 1).map((a) => a.v).join(' '), ctx.home, { ...ctx.opts, cwd: ctx.cwd ?? undefined, win: name === 'cmd' || win }, ctx.depth + 1));
     return review(`That runs ${name}.`);
   }
@@ -89,15 +98,18 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
     case 'chmod': case 'chown': case 'chgrp': case 'icacls': case 'takeown': case 'attrib':
       return worst(ask(`That changes who can use ${pos.at(-1)?.v ?? 'a file'}.`), ...targets(name === 'chmod' || name === 'chown' || name === 'chgrp' ? pos.slice(1) : pos, ctx, has(args, /^(-R|--recursive|\/t|\/s)$/i)));
     case 'mv': case 'move': case 'ren': case 'rename': case 'move-item':
-      return worst(review('That moves or renames files.'), ...targets(pos, ctx, false), ...pos.slice(0, -1).map((w) => {
+      return worst(review('That moves or renames files.'), ...targets([...pos, ...dirArgs(name, args)], ctx, false), ...pos.slice(0, -1).map((w) => {
         const abs = resolvePath(w.v, ctx.home, ctx.cwd ?? ctx.home), h = slash(ctx.home).toLowerCase(), a = abs.toLowerCase();
         return isBroad(abs, ctx.home) || h === a || h.startsWith(a + '/') || (nodePath.posix.dirname(a) === h && isDir(abs)) ? block(`That moves ${w.v}, one of your main folders.`) : safe();
       }));
     case 'cp': case 'copy': case 'xcopy': case 'robocopy': case 'ditto': case 'rsync': case 'scp': case 'tar': case 'zip': case '7z': case 'unzip': case 'ln': case 'install': {
       const dest = name === 'tar' || name === 'zip' || name === '7z' || name === 'unzip' ? [] : pos.slice(-1);
-      const extract = (name === 'tar' && has(args, /^-?[a-z]*x/)) || name === 'unzip';
+      const extract = (name === 'tar' && has(args, /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/)) || name === 'unzip' || (name === '7z' && /^[xe]$/.test(pos[0]?.v ?? ''));
       if (extract && reachesReadOnly(ctx, ctx.cwd)) return block(READ_ONLY_REASON);
-      return worst(review(`That ${name === 'tar' || name === 'zip' ? 'packs or unpacks' : 'copies'} files.`), ...targets(dest, ctx, false));
+      // scp, rsync and any host:path send files to (or fetch them from) another computer.
+      const remote = name === 'scp' || name === 'rsync' || pos.some((a) => /^([^\s/@]+@)?[a-z0-9][\w.-]+:/i.test(a.v));
+      return worst(review(`That ${name === 'tar' || name === 'zip' ? 'packs or unpacks' : 'copies'} files.`), remote ? ask(`That copies files to or from another computer with ${name}.`) : safe(),
+        extract ? ask('That unpacks an archive, which can write files anywhere it names.') : safe(), ...targets([...dest, ...dirArgs(name, args)], ctx, false));
     }
     case 'mkdir': case 'md': return worst(...pos.map((w) => {
       if (w.vars || w.subst) return review("That makes a folder whose name I can't see yet.");
@@ -111,11 +123,12 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
       return worst(review(`That writes to ${pos[0]?.v ?? 'a file'}.`), ...targets(pos, ctx, false));
     case 'cd': case 'pushd': case 'chdir': case 'set-location': case 'popd': {
       const t = pos[0];
+      if (part.pipeIn || part.pipeOut) { ctx.cwd = null; return safe(); } // a pipeline stage may run in its own shell
       if (!t) { ctx.cwd = name === 'popd' ? null : resolvePath('~', ctx.home); return safe(); }
       if (t.vars || t.subst) { ctx.cwd = null; return safe(); }
       if (ctx.cwd === null && !/^([/~]|[a-z]:[\\/])/i.test(t.v)) return safe();
       const abs = resolvePath(t.v, ctx.home, ctx.cwd ?? ctx.home);
-      ctx.cwd = abs;
+      ctx.cwd = ctx.opts.exists && !ctx.opts.exists(abs) ? null : abs; // a failed cd leaves the shell somewhere I can't tell
       return readPath({ ...t, v: abs }, ctx, false);
     }
     case 'eval': case 'source': case '.': case 'exec': return review(`${name} runs text as commands.`);
@@ -130,14 +143,26 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
   }
   if (P.DELETERS.has(name)) return worst(ask(`That deletes ${pos.map((w) => w.v).join(', ') || 'files'}.`), ...targets(pos, ctx, isRecursive(name, args) || name === 'rd' && has(args, /^\/s$/i)));
   // A plain download is the middle tier; sending data, logging in elsewhere or opening a raw connection asks.
-  if (P.NETWORK.has(name)) return (P.FETCHERS.has(name) && !has(args, P.UPLOAD) ? review : ask)(`That connects to the network with ${name}.`);
+  if (P.NETWORK.has(name)) return (P.FETCHERS.has(name) && !has(args, P.UPLOAD) && !has(args, P.PS_UPLOAD) ? review : ask)(`That connects to the network with ${name}.`);
   if (P.SUB_LOOK[name]) { const sub = pos[0]?.v.toLowerCase(); return sub && P.SUB_LOOK[name].has(sub) ? safe() : review(`That ${name} command changes something.`); }
   if (P.VERSIONED.has(name) && args.length && args.every((a) => /^(-v|-V|--version|version)$/.test(a.v))) return safe();
   if (P.LOOK.has(name)) {
     const re = P.CHANGING_FLAGS[name];
     return re && has(args, re) ? ask(`That ${name} option writes files or runs another program.`) : safe();
   }
-  return review(`${name} isn't a program I know to be read-only.`);
+  if (P.BUILDERS.has(name)) return review(`That builds or runs the project with ${name}.`);
+  return ask(`${name} isn't a program I know.`);
+}
+
+/** Folders named by -t, -C or -d that a copy or unpack writes into. */
+function dirArgs(name: string, args: Word[]): Word[] {
+  const re = P.DIR_FLAGS[name];
+  if (!re) return [];
+  return args.flatMap((a, i) => {
+    const m = /^(--[\w-]+)=(.+)$/.exec(a.v);
+    if (m) return re.test(m[1]!) ? [{ ...a, v: m[2]! }] : [];
+    return re.test(a.v) && args[i + 1] ? [args[i + 1]!] : [];
+  });
 }
 
 function findScope(args: Word[], ctx: Ctx): string | null {
@@ -145,7 +170,14 @@ function findScope(args: Word[], ctx: Ctx): string | null {
   return first ? resolvePath(first.v, ctx.home, ctx.cwd ?? ctx.home) : ctx.cwd;
 }
 
+/** Git subcommands outside the looking ones may read the files they name (diff --no-index, add, apply ...). */
 function gitRule(args: Word[], ctx: Ctx): Verdict {
+  const i = args.findIndex((a) => !/^-/.test(a.v)), sub = args[i]?.v ?? '';
+  const named = P.GIT_LOOK.has(sub) ? [] : positionals(args.filter((_, j) => !/^(-m|--message)$/.test(args[j - 1]?.v ?? '')), ctx.win).slice(i === 0 ? 1 : 0);
+  return worst(gitSub(args, ctx), has(args, /^--no-index$/) ? ask('git --no-index compares any two files, outside the repository too.') : safe(), ...named.map((w) => readPath(w, ctx, false)));
+}
+
+function gitSub(args: Word[], ctx: Ctx): Verdict {
   if (has(args, P.CHANGING_FLAGS.git!)) return ask('That git option writes files or runs another program.');
   const i = args.findIndex((a) => !/^-/.test(a.v));
   if (i !== 0) return review('That git command changes where or how git runs.');

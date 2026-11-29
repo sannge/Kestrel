@@ -14,7 +14,10 @@ const READS = /^(get|list|search|read|fetch|find|query|show|view|describe|lookup
 const SECRET = /\b(sk-[a-z0-9_-]{16,}|ghp_[a-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abp]-[a-z0-9-]+)|\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}\b/i;
 
 /** A tool from a tool server, judged by its name: read-like runs, speaking or deleting asks, the rest is the middle tier. */
-export const byName = (name: string, what: string): Verdict => DANGER.test(name.replace(/[_-]/g, ' ')) ? ask(what) : READS.test(name.replace(/[_-]/g, ' ')) ? safe() : review(what);
+export const byName = (name: string, what: string): Verdict => {
+  const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.-]/g, ' '); // deleteFile, send_message, files.read
+  return DANGER.test(words) ? ask(what) : READS.test(words) ? safe() : review(what);
+};
 
 /** The leak check for anything going out: stops what looks like a leak, lets routine calls through. */
 function outbound(args: unknown, t: Taint['state']): Verdict {

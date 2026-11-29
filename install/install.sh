@@ -5,6 +5,8 @@
 #   Uninstall:          curl -fsSL https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.sh | bash -s -- --uninstall
 #   Build for a .dmg:   bash install/install.sh --package DIR   (DIR/Kestrel.app with its own Node, nothing installed)
 set -euo pipefail
+# All in one function, called on the last line: a download cut off midway runs nothing, never a half (like the rm -rf below).
+main() {
 [ "$(uname -s)" = Darwin ] || { echo "This installer is for macOS. On Windows, use install.ps1."; exit 1; }
 
 PKG=; [ "${1:-}" != --package ] || PKG="${2:?--package needs a folder}"
@@ -74,3 +76,6 @@ if [ -n "$PKG" ]; then codesign --force --sign - "$BUNDLE"; echo "Built $BUNDLE"
 
 echo "Kestrel $VERSION is installed in ~/Applications and on your Desktop. Sign in from Settings inside the app."
 [ -n "${KESTREL_NO_LAUNCH:-}" ] || open "$BUNDLE"
+}
+
+main "$@"

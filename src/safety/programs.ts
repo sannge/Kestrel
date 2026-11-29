@@ -9,11 +9,23 @@ export const NEVER = new Set([
   'kextload', 'kextunload', 'insmod', 'rmmod', 'modprobe', 'iptables', 'pfctl', 'networksetup', 'scutil', 'bless', 'dism', 'sfc',
 ]);
 /** Shells and interpreters: piping anything into them runs code nobody has seen. */
-export const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'tcsh', 'csh', 'ash', 'busybox']);
+export const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'tcsh', 'csh', 'ash']);
 export const WIN_SHELLS = new Set(['powershell', 'pwsh', 'cmd']);
 export const INTERPRETERS = new Set(['python', 'python3', 'python2', 'node', 'deno', 'bun', 'perl', 'ruby', 'php', 'lua', 'osascript', 'tclsh', 'wscript', 'cscript', 'mshta', 'rscript', 'awk', 'gawk']);
 /** Programs that pass the rest of the line to another program; the classifier looks through them. */
-export const WRAPPERS = new Set(['env', 'nohup', 'nice', 'time', 'timeout', 'command', 'builtin', 'exec', 'caffeinate', 'stdbuf', 'ionice', 'xargs', 'watch', 'start']);
+export const WRAPPERS = new Set(['env', 'nohup', 'nice', 'time', 'timeout', 'command', 'builtin', 'exec', 'caffeinate', 'stdbuf', 'ionice', 'xargs', 'watch', 'start', 'busybox']);
+/** Wrapper options whose value is the next word, not the program. */
+export const WRAPPER_VALUES: Record<string, Set<string>> = {
+  env: new Set(['-u', '--unset', '-C', '--chdir', '-S', '--split-string']), timeout: new Set(['-s', '--signal', '-k', '--kill-after']),
+  stdbuf: new Set(['-i', '-o', '-e', '--input', '--output', '--error']), nice: new Set(['-n', '--adjustment']), ionice: new Set(['-c', '-n', '--class', '--classdata']),
+};
+/** Build tools: they run the project's own code, which is the middle tier like `npm test`. */
+export const BUILDERS = new Set(['make', 'cmake', 'ninja', 'meson', 'gradle', 'mvn', 'cargo', 'go', 'tsc', 'dotnet', 'swift', 'rustc', 'javac', 'java', 'gcc', 'g++', 'clang', 'cc']);
+/** Options naming the folder a copy or unpack writes into. */
+export const DIR_FLAGS: Record<string, RegExp> = {
+  cp: /^(-t|--target-directory)$/, mv: /^(-t|--target-directory)$/, ln: /^(-t|--target-directory)$/, install: /^(-t|--target-directory)$/,
+  tar: /^(-C|--directory)$/, unzip: /^-d$/,
+};
 /** Only look, never change: safe unless a rule below turns a flag or argument into a change. */
 export const LOOK = new Set([
   'ls', 'pwd', 'date', 'cal', 'cat', 'head', 'tail', 'wc', 'echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'find', 'fd', 'du', 'df',
@@ -26,7 +38,7 @@ export const LOOK = new Set([
 /** Programs that read the files they're given, so a secret named on the line is a secret read. */
 export const READS_ARGS_NOT = new Set(['echo', 'printf', 'which', 'whereis', 'type', 'man', 'seq', 'yes', 'sleep', 'test', '[', 'pgrep', 'mdfind', 'cd']);
 /** Always walks a whole tree. */
-export const ALWAYS_RECURSIVE = new Set(['find', 'fd', 'du', 'tree', 'rg', 'ag', 'mdfind']);
+export const ALWAYS_RECURSIVE = new Set(['find', 'fd', 'du', 'tree', 'rg', 'ag', 'mdfind', 'tar', '7z', 'ditto', 'rsync']);
 export const DELETERS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'del', 'erase', 'rd', 'remove-item', 'ri']);
 export const NETWORK = new Set(['curl', 'wget', 'nc', 'ncat', 'netcat', 'ssh', 'scp', 'sftp', 'rsync', 'ftp', 'telnet', 'socat', 'invoke-webrequest', 'iwr', 'irm', 'invoke-restmethod', 'bitsadmin', 'certutil']);
 /** macOS and Windows processes whose loss takes the desktop or the session down with them. */
@@ -59,7 +71,9 @@ export const SUB_LOOK: Record<string, Set<string>> = {
 };
 /** Network programs that only download, and the flags that make them send data instead. */
 export const FETCHERS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'irm', 'invoke-restmethod']);
-export const UPLOAD = /^(-d|--data(-\w+)?(=.*)?|-F|--form(=.*)?|-T|--upload-file(=.*)?|-X|--request(=.*)?|--post-(data|file)(=.*)?|-u|--user(=.*)?|-b|--cookie(=.*)?|-H|--header(=.*)?|-Body|-InFile|-Method|@.*)$/i;
+/** Short options match with their value joined on (`-d@file`); PowerShell's are matched in any case. */
+export const UPLOAD = /^(-[dFTXubH].*|--(data(-\w+)?|form(-string)?|json|upload-file|request|post-(data|file)|user|cookie|header)(=.*)?|@.*)$/;
+export const PS_UPLOAD = /^-(body|infile|method)$/i;
 /** Package managers: installing or removing software always asks. */
 export const INSTALLERS = new Set(['apt', 'apt-get', 'dnf', 'yum', 'pacman', 'zypper', 'snap', 'flatpak', 'winget', 'choco', 'scoop', 'port', 'gem', 'cargo', 'go', 'uv', 'conda', 'mas', 'softwareupdate', 'bun', 'deno', 'pipx']);
 export const INSTALL = /^(install|i|in|add|uninstall|remove|rm|un|upgrade|update|up|ci|link|unlink|publish|tap|untap|reinstall|global|dlx|get)$/i;

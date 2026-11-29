@@ -69,7 +69,7 @@ export function checkLink(url: string): Verdict {
   return safe();
 }
 
-const LAUNCHERS = /\.(app|pkg|mpkg|dmg|command|tool|sh|bash|zsh|csh|run|bin|scpt|applescript|workflow|terminal|exe|msi|msix|appx|bat|cmd|com|ps1|vbs|vbe|js|jse|wsf|wsh|hta|scr|lnk|url|jar|appimage|deb|rpm|snap|flatpak|desktop|py|pl|rb|reg|inf|cpl)$/i;
+const LAUNCHERS = /\.(app|pkg|mpkg|dmg|command|tool|sh|bash|zsh|csh|run|bin|scpt|applescript|workflow|terminal|exe|msi|msix|appx|bat|cmd|com|ps1|vbs|vbe|js|jse|wsf|wsh|hta|scr|lnk|url|jar|appimage|deb|rpm|snap|flatpak|desktop|py|pl|rb|reg|inf|cpl|fileloc|inetloc|webloc|msc|application|appref-ms|iso|chm|settingcontent-ms)$/i;
 const APP_HOMES = /^(\/applications|\/system\/applications|\/usr\/share\/applications|[a-z]:\/program files( \(x86\))?)\//i;
 const BINARIES = /^\/(bin|sbin|usr\/(local\/)?s?bin|opt\/homebrew\/s?bin|etc|private\/etc|system\/library|library|usr\/libexec)(\/|$)|^[a-z]:\/windows(\/|$)/i;
 

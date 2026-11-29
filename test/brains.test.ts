@@ -15,7 +15,8 @@ import { ApiBrain } from '../src/brains/api.ts';
 import { GEMINI_URL, LocalBrain } from '../src/brains/local.ts';
 import { localTest } from '../src/server/accounts.ts';
 import { onlyKestrel, subscriptionEnv } from '../src/brains/claude.ts';
-import { codexArgs, otherMcpServers } from '../src/brains/codex.ts';
+import { CodexBrain, codexArgs, otherMcpServers } from '../src/brains/codex.ts';
+import { startLogin } from '../src/brains/accounts.ts';
 import { McpBridge } from '../src/brains/mcp.ts';
 
 function session(t: { after: (f: () => void) => void }) {
@@ -91,6 +92,18 @@ test('ChatGPT brain: Codex starts with its own tools off, read-only, and other M
   fs.mkdirSync(nodePath.join(home, '.codex'));
   fs.writeFileSync(nodePath.join(home, '.codex', 'config.toml'), 'model = "x"\n[mcp_servers.github]\ncommand = "gh"\n[mcp_servers.kestrel]\n[mcp_servers.github.env]\n');
   assert.deepEqual(otherMcpServers(home, {}), ['github']);
+});
+
+test('ChatGPT brain: a Codex that quits before reading the prompt fails the turn, never the whole app (EPIPE)', async (t) => {
+  const { s, home } = session(t), stub = nodePath.join(home, 'codex.sh'), was = process.env.KESTREL_CODEX;
+  fs.writeFileSync(stub, '#!/bin/sh\necho "not signed in: run codex login" >&2\nexit 3\n', { mode: 0o755 });
+  process.env.KESTREL_CODEX = stub; t.after(() => { if (was === undefined) delete process.env.KESTREL_CODEX; else process.env.KESTREL_CODEX = was; });
+  const brain = new CodexBrain({ bridge: new McpBridge(), url: () => 'http://127.0.0.1:1/mcp' });
+  await assert.rejects(brain.turn('x'.repeat(2_000_000), s, new AbortController().signal), /Codex exited with 3\. Sign in to ChatGPT/);
+  const events: { state: string }[] = [], login = startLogin('chatgpt', (e) => events.push(e));
+  await new Promise((r) => setTimeout(r, 300)); login.code('x'.repeat(2_000_000)); // typed after it quit
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(events.at(-1)?.state, 'failed');
 });
 
 test('MCP bridge: wrong token or no running turn gets nothing; the right token reaches the same door', async (t) => {

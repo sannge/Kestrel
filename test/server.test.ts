@@ -93,3 +93,66 @@ test('a due reminder shows in the chat', async (t) => {
   assert.deepEqual(seen, ['Reminder: stand up']);
   assert.equal(app.jobs.list.length, 0);
 });
+
+test('settings: a bad mode changes nothing; the local model test is routed; a stuck request never holds up close', async (t) => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-srv-'));
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes') }));
+  const app = new App(dir), srv = await startServer(app, 0);
+  t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const cookie = String((await req(srv.openUrl)).headers['set-cookie']).split(';')[0]!;
+  const post = (p: string, body: unknown) => req(`${srv.url}${p}`, { method: 'POST', headers: { cookie, origin: srv.url }, body });
+  const before = JSON.stringify(app.settings);
+  assert.equal((await post('/api/settings', { model: 'claude-other', mode: 'bogus', buddy: !app.settings.buddy })).status, 400);
+  assert.equal(JSON.stringify(app.settings), before, 'validated before anything changed');
+  const lt = await post('/api/accounts/local-test', { local: { url: 'http://127.0.0.1:9/v1', model: 'qwen3' } });
+  assert.equal(lt.status, 200); assert.equal(JSON.parse(lt.text).ok, false);
+  const stuck = http.request(`${srv.url}/api/send`, { method: 'POST', headers: { cookie, origin: srv.url, 'content-length': '100' } });
+  stuck.on('error', () => {}); stuck.write('{'); // a body that never ends
+  await new Promise((r) => setTimeout(r, 50));
+  const t0 = Date.now(); await srv.close();
+  assert.ok(Date.now() - t0 < 1000, 'close cuts in-flight requests');
+});
+
+test('the Settings Test endpoint answers bad or huge bodies with an error, not a crash', async (t) => {
+  const { bridgeServer } = await import('../src/core/checks.ts'), { McpBridge } = await import('../src/brains/mcp.ts');
+  const srv = bridgeServer(new McpBridge());
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/mcp`;
+  const raw = (data: string) => new Promise<number>((resolve) => { const r = http.request(url, { method: 'POST' }, (res) => { res.resume(); resolve(res.statusCode!); }); r.on('error', () => resolve(-1)); r.end(data); });
+  assert.equal(await raw('x'), 400);
+  assert.ok([413, -1].includes(await raw('x'.repeat(2_000_000))), 'too big is cut off');
+  assert.equal(await raw('{}'), 409, 'still serving, and no turn means no tools');
+});
+
+test('one Kestrel per data folder: the lock holds against a live owner, and a dead or reused pid is stale', async (t) => {
+  const { takeLock, writeInstance } = await import('../src/server/instance.ts');
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-lock-')), lock = nodePath.join(dir, 'kestrel.lock');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const release = takeLock(dir);
+  assert.ok(release); assert.equal(takeLock(dir), null, 'a second launch does not get it');
+  release(); assert.equal(fs.existsSync(lock), false);
+  const dead = spawnSync(process.execPath, ['-e', '0']).pid!;
+  fs.writeFileSync(lock, String(dead));
+  const again = takeLock(dir); assert.ok(again, 'a dead owner is stale'); again();
+  fs.writeFileSync(lock, String(process.ppid)); // alive
+  assert.equal(takeLock(dir), null, 'a fresh lock of a live process holds');
+  const old = new Date(Date.now() - 120_000); fs.utimesSync(lock, old, old);
+  const forget = writeInstance(dir, { port: 1, pid: process.ppid, key: 'k' });
+  assert.equal(takeLock(dir), null, 'an old lock whose Kestrel is running holds');
+  forget();
+  const reused = takeLock(dir); assert.ok(reused, 'an old lock with no matching instance is a reused pid'); reused();
+});
+
+test('a cancelled sign-in never reports failed over the newer one', async (t) => {
+  const { accountRoutes } = await import('../src/server/accounts.ts');
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-login-')), stub = nodePath.join(dir, 'codex.sh'), was = process.env.KESTREL_CODEX;
+  fs.writeFileSync(stub, '#!/bin/sh\nexec sleep 0.5\n', { mode: 0o755 });
+  process.env.KESTREL_CODEX = stub;
+  t.after(() => { if (was === undefined) delete process.env.KESTREL_CODEX; else process.env.KESTREL_CODEX = was; fs.rmSync(dir, { recursive: true, force: true }); });
+  const states: string[] = [], routes = accountRoutes({ emit: (e: { state: string }) => states.push(e.state) } as unknown as App);
+  await routes('/api/accounts/login', { id: 'chatgpt' });
+  await routes('/api/accounts/login', { id: 'chatgpt' }); // cancels the first
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.deepEqual(states, ['started', 'started', 'done']);
+});

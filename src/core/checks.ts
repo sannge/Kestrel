@@ -17,13 +17,26 @@ import { TOOLS } from '../tools/index.ts';
 export type CheckId = 'claude' | 'chatgpt' | 'gemini';
 export interface CheckResult { id: CheckId; ok: boolean | null; text: string }
 
+/** The test's own MCP endpoint for Codex: like http.ts, a capped body, and bad JSON is a 400, never a crash. */
+export function bridgeServer(bridge: McpBridge): http.Server {
+  return http.createServer((req, res) => {
+    const parts: Buffer[] = []; let n = 0;
+    req.on('data', (c: Buffer) => { parts.push(c); if ((n += c.length) > 1_000_000) { res.writeHead(413).end(); req.destroy(); } });
+    req.on('end', () => {
+      let msg: unknown;
+      try { const b = Buffer.concat(parts).toString('utf8'); msg = b ? JSON.parse(b) : undefined; } catch { return void res.writeHead(400).end(); }
+      void bridge.handle(req, res, msg).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+    });
+  });
+}
+
 async function brainCheck(id: 'claude' | 'chatgpt'): Promise<CheckResult> {
   const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-check-')));
   const word = `falcon-${Math.random().toString(36).slice(2, 8)}`;
   fs.writeFileSync(nodePath.join(home, 'check.txt'), word);
   const memory = new Memory({ dbFile: nodePath.join(home, '.k', 'm.db'), notesDir: nodePath.join(home, 'Notes') });
   const bridge = new McpBridge();
-  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => void bridge.handle(req, res, b ? JSON.parse(b) : undefined)); });
+  const srv = bridgeServer(bridge);
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/mcp`;
   const s = new Session({ home, memory, audit: new Audit(nodePath.join(home, '.k', 'audit.jsonl')) }), events: KEvent[] = [];

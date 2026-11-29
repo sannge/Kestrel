@@ -10,6 +10,7 @@ import { repoRoot } from '../src/safety/paths.ts';
 import { Memory } from '../src/memory/store.ts';
 import { Audit } from '../src/audit/log.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
+import { dataDir, loadSettings } from '../src/config/dirs.ts';
 
 const HOME = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-modes-')));
 fs.mkdirSync(nodePath.join(HOME, 'proj', '.git'), { recursive: true });
@@ -55,6 +56,8 @@ test('outbound steps: routine calls run, likely leaks ask, keys never leave', ()
   assert.equal(out({ url: `https://x.example/?d=${'a'.repeat(600)}` }, mine), 'ask', 'a lot of text out with private data in the chat');
   assert.equal(out({ query: 'hi' }, both), 'ask', 'private data plus outside text is the classic leak');
   assert.equal(out({ text: 'sk-ant-abcdefghijklmnopqrstuv' }, new Taint(), 'allow'), 'block', 'keys never leave, even in Allow everything');
+  for (const n of ['deleteFile', 'sendMessage', 'createAndPublishPost', 'mail.send']) assert.equal(byName(n, 'x').level, 'ask', n);
+  assert.equal(byName('getUser', 'x').level, 'safe'); assert.equal(byName('createNote', 'x').level, 'review');
   assert.equal(byName('send_email', 'x').level, 'ask'); assert.equal(byName('list_issues', 'x').level, 'safe'); assert.equal(byName('create_note', 'x').level, 'review');
 });
 
@@ -81,4 +84,17 @@ test('in Auto, note and project overwrites run with a backup, other overwrites a
   assert.deepEqual([last.mode, last.tier, last.level], ['allow', 'ask', 'safe'], 'the log keeps the mode and the tier of every step');
   mode = 'readonly';
   assert.match((await s.call('remember', { fact: 'likes tea' })).text, /^Blocked: Kestrel is in Read only mode/);
+});
+
+test('settings: an empty folder variable is ignored, and odd values in settings.json fall back to the defaults', () => {
+  assert.equal(dataDir({ XDG_DATA_HOME: '' }, 'linux', '/home/u'), '/home/u/.local/share/kestrel');
+  assert.equal(dataDir({ APPDATA: '' }, 'win32', 'C:\\Users\\u'), nodePath.join('C:\\Users\\u', 'AppData', 'Roaming', 'Kestrel'));
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-settings-'));
+  try {
+    fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ embed: null, readOnly: 'x', mode: 'auto' }));
+    const st = loadSettings(dir, HOME);
+    assert.deepEqual([st.embed, st.readOnly], [{ kind: 'builtin' }, []]);
+    fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ embed: { kind: 'endpoint', url: 'nope' }, readOnly: ['/a', 3] }));
+    assert.deepEqual([loadSettings(dir, HOME).embed, loadSettings(dir, HOME).readOnly], [{ kind: 'builtin' }, ['/a']]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

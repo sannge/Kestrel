@@ -3,6 +3,7 @@
 // unless the user listed it under "allow", and its reply is marked untrusted (it came from another program).
 // Keys stay in the OS key store: a value written "keychain:NAME" is read from the key saved as mcp_NAME.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -16,10 +17,10 @@ interface ServerConf { command?: string; args?: string[]; env?: Record<string, s
 export interface ServerStatus { name: string; ok: boolean; tools: number; error?: string }
 const PICTURE = /^image\/(png|jpeg|gif|webp)$/, NAME = /^[A-Za-z0-9_-]{1,24}$/, CONNECT_MS = 20_000, CALL_MS = 120_000;
 
-/** "keychain:NAME" becomes the saved key; a key that isn't saved stops that server rather than sending an empty one. */
+/** "keychain:NAME" (any case: keys are saved lowercase) becomes the saved key; a key that isn't saved stops that server rather than sending an empty one. */
 export function withSecrets(o: Record<string, string> = {}, get = getSecret): Record<string, string> {
-  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v).replace(/keychain:([a-z0-9_]{1,40})/g, (_, n: string) => {
-    const s = get(`mcp_${n}`); if (!s) throw new Error(`the key ${n} isn't saved yet (Settings > Tool servers)`); return s;
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v).replace(/keychain:([A-Za-z0-9_]{1,40})/g, (_, n: string) => {
+    const s = get(`mcp_${n.toLowerCase()}`); if (!s) throw new Error(`the key ${n} isn't saved yet (Settings > Tool servers)`); return s;
   })]));
 }
 
@@ -44,6 +45,17 @@ export function wrapTool(server: string, t: { name: string; description?: string
       return { text: `<untrusted source="${server} tool server">\n${clip(text)}\n</untrusted>`, pictures };
     },
   };
+}
+
+/** Names that wrap to the same one (files.read and files_read, or two long names cut at 50) get a short hash of the real name. */
+export function uniqueNames(tools: Tool[], real: string[]): Tool[] {
+  const used = new Set<string>();
+  return tools.map((t, i) => {
+    let name = t.name;
+    for (let n = 0; used.has(name); n++) name = `${t.name.slice(0, 43)}_${createHash('sha256').update(`${real[i]}${n || ''}`).digest('hex').slice(0, 6)}`;
+    used.add(name);
+    return name === t.name ? t : { ...t, name };
+  });
 }
 
 export class ToolServers {
@@ -85,7 +97,8 @@ export class ToolServers {
         list.push(...page.tools); if (!(cursor = page.nextCursor)) break;
       }
       const allow = new Set(c.allow ?? []);
-      const tools = list.filter((t) => !seen.has(t.name) && seen.add(t.name)).map((t) => wrapTool(name, t, allow.has(t.name), (args, signal) => client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: CALL_MS })));
+      const unique = list.filter((t) => !seen.has(t.name) && seen.add(t.name));
+      const tools = uniqueNames(unique.map((t) => wrapTool(name, t, allow.has(t.name), (args, signal) => client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: CALL_MS }))), unique.map((t) => t.name));
       return { tools, status: { name, ok: true, tools: tools.length } };
     } catch (e) {
       await client.close().catch(() => {});

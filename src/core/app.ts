@@ -108,15 +108,23 @@ export class App {
   startJobs(everyMs = 20_000): void { this.tick(); this.#timer = setInterval(() => this.tick(), everyMs); this.#timer.unref(); }
   tick(now = new Date()): void {
     for (const { job, late } of this.jobs.due(now)) {
-      if (job.kind === 'remind') { const text = `Reminder${late ? ' (missed while Kestrel was closed)' : ''}: ${job.text}`; this.emit({ type: 'status', text }); notify(text); }
+      if (job.kind === 'remind') { const text = `Reminder${late ? ' (missed while Kestrel was closed)' : ''}: ${job.text}`; this.emit({ type: 'status', text }); this.notice(text); }
       else this.#queue.push(job.text);
     }
     const task = !this.#turn && this.#queue.shift();
-    if (task) void this.send(`Scheduled task: ${task}`, { unattended: true }).then(() => notify(`Finished: ${task.slice(0, 120)}`));
+    if (!task) return;
+    let refused = false; // a step that needed a yes (or was blocked) did not run, so the task is not done
+    const off = this.on((e) => { if (e.type === 'tool' && (e.level === 'ask' || e.level === 'block')) refused = true; });
+    void this.send(`Scheduled task: ${task}`, { unattended: true }).then((ok) => {
+      off(); const t = task.slice(0, 120);
+      this.notice(!ok ? `Scheduled task didn't finish: ${t}` : refused ? `Scheduled task needs you: ${t}` : `Finished: ${t}`);
+    });
   }
+  /** Desktop notifications (a test swaps this out). */
+  notice = notify;
 
-  /** Runs one message. A second message while one is running is refused rather than queued. */
-  async send(text: string, { unattended = false } = {}): Promise<void> {
+  /** Runs one message: true when the brain finished it, false on an error or Stop. A second message while one is running is refused rather than queued. */
+  async send(text: string, { unattended = false } = {}): Promise<boolean> {
     if (this.#turn) throw new Error('Still working on the last message.');
     const turn = (this.#turn = new AbortController());
     let label = '';
@@ -126,7 +134,8 @@ export class App {
       this.audit.write({ kind: 'turn', note: `${b.id}: ${text.slice(0, 200)}` });
       this.emit({ type: 'turn', running: true, brain: label });
       await b.turn(text, this.session, turn.signal);
-    } catch (e) { if (!turn.signal.aborted) this.emit({ type: 'error', message: (e as Error).message }); }
+      return !turn.signal.aborted;
+    } catch (e) { if (!turn.signal.aborted) this.emit({ type: 'error', message: (e as Error).message }); return false; }
     finally {
       this.#turn = null; this.session.unattended = false; this.emit({ type: 'turn', running: false, brain: label });
       const b = this.#brains.get(this.settings.brain);

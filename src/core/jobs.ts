@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 export type Every = 'day' | 'weekday' | 'week';
-export interface Job { id: string; kind: 'remind' | 'task'; text: string; at: string; every?: Every }
+/** clock: a repeat's own HH:MM, so a day when that time doesn't exist (spring forward) doesn't move it for good. */
+export interface Job { id: string; kind: 'remind' | 'task'; text: string; at: string; every?: Every; clock?: string }
 const LATE_TASK_MS = 6 * 3600_000;
 
 /** "2026-11-29T09:00" (the user's own clock) or a full ISO time, as a Date; anything else is refused. */
@@ -14,10 +15,11 @@ export function parseWhen(s: string): Date {
   return d;
 }
 
-/** The next time after `from`, on the same clock time. */
-export function nextAfter(at: Date, every: Every, from: Date): Date {
-  const d = new Date(at);
-  while (d <= from || (every === 'weekday' && (d.getDay() === 0 || d.getDay() === 6))) d.setDate(d.getDate() + (every === 'week' ? 7 : 1));
+const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+/** The next time after `from`, on the same clock time (`clock`, HH:MM; at's own by default). */
+export function nextAfter(at: Date, every: Every, from: Date, clock = hhmm(at)): Date {
+  const d = new Date(at), [h, m] = (/^\d\d:\d\d$/.test(clock) ? clock : hhmm(at)).split(':').map(Number);
+  while (d <= from || (every === 'weekday' && (d.getDay() === 0 || d.getDay() === 6))) { d.setDate(d.getDate() + (every === 'week' ? 7 : 1)); d.setHours(h!, m!); }
   return d;
 }
 
@@ -31,7 +33,7 @@ export class Jobs {
     const at = parseWhen(when);
     if (at <= now && !every) throw new Error(`${at.toLocaleString()} has already passed.`);
     if (this.list.length >= 100) throw new Error('There are already 100 reminders and tasks; cancel some first.');
-    const job: Job = { id: randomUUID().slice(0, 8), kind, text, at: (every ? nextAfter(at, every, new Date(now.getTime() - 1)) : at).toISOString(), ...(every ? { every } : {}) };
+    const job: Job = { id: randomUUID().slice(0, 8), kind, text, at: (every ? nextAfter(at, every, new Date(now.getTime() - 1)) : at).toISOString(), ...(every ? { every, clock: hhmm(at) } : {}) };
     this.list.push(job); this.#save();
     return job;
   }
@@ -47,7 +49,7 @@ export class Jobs {
       changed = true;
       const late = now.getTime() - at.getTime() > 120_000;
       if (j.kind === 'remind' || now.getTime() - at.getTime() < LATE_TASK_MS) out.push({ job: { ...j }, late });
-      j.at = j.every ? nextAfter(at, j.every, now).toISOString() : '';
+      j.at = j.every ? nextAfter(at, j.every, now, j.clock).toISOString() : '';
     }
     if (changed) { this.list = this.list.filter((j) => j.at); this.#save(); }
     return out;

@@ -12,6 +12,7 @@ import { fetchUpdate, newer, target } from '../src/update/update.ts';
 test('newer compares versions, ignoring a v or V in front', () => {
   assert.ok(newer('v0.2.1', '0.2.0')); assert.ok(newer('V1.0.0', '0.9.9')); assert.ok(newer('v0.10.0', '0.9.0'));
   assert.ok(!newer('v0.2.0', '0.2.0')); assert.ok(!newer('V0.1.9', '0.2.0')); assert.ok(!newer('nightly', '0.2.0'));
+  assert.ok(newer('v0.3.0', '0.3.0-beta.1'), 'a release is newer than its own beta'); assert.ok(!newer('v0.3.0-beta.1', '0.3.0'));
 });
 
 test('only a copy installed from a release updates itself', () => {
@@ -23,11 +24,11 @@ test('only a copy installed from a release updates itself', () => {
   assert.equal(target('C:\\code\\Kestrel', 'win32', 'x64', env), null);
 });
 
-async function github(files: Record<string, Buffer>, sums: string, tag = 'v0.3.0', at = '/dl/') {
+async function github(files: Record<string, Buffer>, sums: string, tag = 'v0.3.0', at = '/dl/', pad = 0) {
   const srv = http.createServer((req, res) => {
     if (req.url === '/latest') return res.end(JSON.stringify({ tag_name: tag, assets: Object.entries({ ...files, 'SHA256SUMS.txt': Buffer.from(sums) }).map(([name, b]) => ({ name, size: b.length, browser_download_url: `${base}${at}${name}` })) }));
     const name = req.url!.slice(4), b = name === 'SHA256SUMS.txt' ? Buffer.from(sums) : files[name];
-    res.writeHead(b ? 200 : 404).end(b);
+    res.writeHead(b ? 200 : 404).end(b && name !== 'SHA256SUMS.txt' ? Buffer.concat([b, Buffer.alloc(pad)]) : b);
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
@@ -54,4 +55,10 @@ test('a download that does not match, or comes from elsewhere, is never kept', a
   try { await assert.rejects(fetchUpdate('Kestrel-Setup.exe', dir, '0.2.0', gh.api, gh.files), /no usable/); } finally { gh.close(); }
   gh = await github({ 'Kestrel-Setup.exe': exe }, `${hex(exe)}  Kestrel-mac-arm64.dmg\n`);
   try { await assert.rejects(fetchUpdate('Kestrel-Setup.exe', dir, '0.2.0', gh.api, gh.files), /no checksum/); } finally { gh.close(); }
+});
+
+test('a download bigger than GitHub said leaves nothing behind', async () => {
+  const exe = crypto.randomBytes(1000), dir = tmp(), gh = await github({ 'Kestrel-Setup.exe': exe }, `${hex(exe)}  Kestrel-Setup.exe\n`, 'v0.3.0', '/dl/', 70_000);
+  try { await assert.rejects(fetchUpdate('Kestrel-Setup.exe', dir, '0.2.0', gh.api, gh.files), /bigger than GitHub said/); } finally { gh.close(); }
+  assert.deepEqual(fs.readdirSync(dir), [], 'no .part file is left');
 });

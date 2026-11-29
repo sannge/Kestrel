@@ -9,6 +9,7 @@ import { HashEmbedder, words, type Embedder } from './embed.ts';
 
 export interface Hit { path: string; heading: string; text: string; line: number; score: number }
 const RRF_K = 60;
+const two = (n: number) => String(n).padStart(2, '0'), hhmm = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
 const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export class Memory {
@@ -22,10 +23,22 @@ export class Memory {
   }
   close(): void { this.db.close(); }
 
-  /** Brings the index up to date with the notes folder: only changed files are re-read. */
-  async sync(): Promise<{ indexed: number; removed: number }> {
+  /** Brings the index up to date with the notes folder: only changed files are re-read. One sync runs at a time:
+   *  a call during a sync waits for it and then runs once more (shared by every caller that came meanwhile), so a note
+   *  saved mid-sync is still picked up. */
+  sync(): Promise<{ indexed: number; removed: number }> {
+    if (!this.#running) return this.#start();
+    return (this.#queued ??= this.#running.catch(() => {}).then(() => { this.#queued = null; return this.#start(); }));
+  }
+  #running: Promise<{ indexed: number; removed: number }> | null = null;
+  #queued: Promise<{ indexed: number; removed: number }> | null = null;
+  #start(): Promise<{ indexed: number; removed: number }> {
+    const p = this.#syncOnce().finally(() => { if (this.#running === p) this.#running = null; });
+    return (this.#running = p);
+  }
+  async #syncOnce(): Promise<{ indexed: number; removed: number }> {
     const seen = new Set<string>();
-    let indexed = 0;
+    let indexed = 0, failed = 0;
     for (const file of walk(this.notes)) {
       const rel = nodePath.relative(this.notes, file).split(nodePath.sep).join('/');
       seen.add(rel);
@@ -35,8 +48,11 @@ export class Memory {
       let text: string; try { text = fs.readFileSync(file, 'utf8'); } catch { continue; } // unreadable: skip, keep indexing the rest
       const sha = createHash('sha256').update(text).digest('hex');
       if (row?.sha === sha) { this.db.prepare('update files set mtime = ? where path = ?').run(Math.floor(stat.mtimeMs), rel); continue; }
-      await this.#index(rel, text, sha, Math.floor(stat.mtimeMs));
-      indexed++;
+      try { await this.#index(rel, text, sha, Math.floor(stat.mtimeMs)); indexed++; } catch (e) {
+        // One bad note doesn't stop the rest. But if the model itself can't embed, say so, so the caller can fall back.
+        if (!failed++ && !(await this.embedder.embed(['ok']).then(() => true, () => false))) throw e;
+        console.error(`[kestrel] memory: skipped ${rel}: ${(e as Error).message}`);
+      }
     }
     const gone = (this.db.prepare('select path from files').all() as { path: string }[]).filter((r) => !seen.has(r.path));
     tx(this.db, () => gone.forEach((r) => this.#drop(r.path)));
@@ -44,7 +60,7 @@ export class Memory {
   }
 
   async #index(rel: string, text: string, sha: string, mtime: number): Promise<void> {
-    const chunks = chunkMarkdown(text), vectors = await this.embedder.embed(chunks.map((c) => `${c.heading}\n${c.text}`));
+    const chunks = chunkMarkdown(text), vectors = chunks.length ? await this.embedder.embed(chunks.map((c) => `${c.heading}\n${c.text}`)) : [];
     tx(this.db, () => {
       this.#drop(rel);
       this.db.prepare('insert into files (path, sha, mtime) values (?, ?, ?)').run(rel, sha, mtime);
@@ -84,7 +100,7 @@ export class Memory {
   async remember(fact: string, when = new Date()): Promise<string> {
     const rel = `inbox/${today(when)}.md`, file = nodePath.join(this.notes, rel);
     fs.mkdirSync(nodePath.dirname(file), { recursive: true });
-    const line = `- ${fact.replace(/\s+/g, ' ').trim()} _(${when.toISOString().slice(11, 16)})_\n`;
+    const line = `- ${fact.replace(/\s+/g, ' ').trim()} _(${hhmm(when)})_\n`;
     fs.appendFileSync(file, fs.existsSync(file) ? line : `# Inbox ${today(when)}\n\n${line}`);
     await this.sync();
     return rel;

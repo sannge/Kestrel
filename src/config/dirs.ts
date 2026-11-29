@@ -6,9 +6,9 @@ import { MODES, type Mode } from '../safety/mode.ts';
 
 export function dataDir(env = process.env, platform = process.platform, home = os.homedir()): string {
   if (env.KESTREL_HOME) return env.KESTREL_HOME;
-  if (platform === 'win32') return nodePath.join(env.APPDATA ?? nodePath.join(home, 'AppData', 'Roaming'), 'Kestrel');
+  if (platform === 'win32') return nodePath.join(env.APPDATA || nodePath.join(home, 'AppData', 'Roaming'), 'Kestrel');
   if (platform === 'darwin') return nodePath.join(home, 'Library', 'Application Support', 'Kestrel');
-  return nodePath.join(env.XDG_DATA_HOME ?? nodePath.join(home, '.local', 'share'), 'kestrel');
+  return nodePath.join(env.XDG_DATA_HOME || nodePath.join(home, '.local', 'share'), 'kestrel');
 }
 
 /** builtin: a small model that runs inside Kestrel; endpoint: any OpenAI-compatible server (Ollama, LM Studio); basic: offline word hashing. */
@@ -22,7 +22,9 @@ export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
   let s: Partial<Settings> = {};
   try { s = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>; } catch { /* missing or damaged: defaults */ }
   const merged = { ...d, ...s };
-  return { ...merged, brain: ['claude', 'chatgpt', 'api', 'local', 'gemini'].includes(merged.brain) ? merged.brain : d.brain, mode: MODES.includes(merged.mode) ? merged.mode : d.mode, notesDir: typeof merged.notesDir === 'string' && nodePath.isAbsolute(merged.notesDir) ? merged.notesDir : d.notesDir };
+  let embed = d.embed; try { embed = cleanEmbed(merged.embed); } catch { /* a broken embeddings setting: the default */ }
+  const readOnly = Array.isArray(merged.readOnly) ? merged.readOnly.filter((p): p is string => typeof p === 'string') : d.readOnly;
+  return { ...merged, embed, readOnly, brain: ['claude', 'chatgpt', 'api', 'local', 'gemini'].includes(merged.brain) ? merged.brain : d.brain, mode: MODES.includes(merged.mode) ? merged.mode : d.mode, notesDir: typeof merged.notesDir === 'string' && nodePath.isAbsolute(merged.notesDir) ? merged.notesDir : d.notesDir };
 }
 export function saveSettings(s: Settings, dir = dataDir()): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

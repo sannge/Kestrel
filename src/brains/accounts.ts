@@ -37,7 +37,7 @@ function collect(child: ChildProcess, ms: number): Promise<{ code: number | null
     child.stdout?.on('data', (b: Buffer) => (out += b)); child.stderr?.on('data', (b: Buffer) => (out += b));
     child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out: e.message }); });
     child.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
-    child.stdin?.end();
+    child.stdin?.on('error', () => { /* it quit first (EPIPE): 'close' above reports it */ }).end();
   });
 }
 
@@ -69,6 +69,7 @@ export function startLogin(id: AccountId, on: (e: LoginEvent) => void): Login {
     if (!asked && /paste|enter (the )?code|authorization code/i.test(seen)) { asked = true; on({ id, state: 'code' }); }
   };
   child.stdout.on('data', read); child.stderr.on('data', read);
+  child.stdin.on('error', () => { /* a code typed after it quit (EPIPE): 'close' below reports how it ended */ });
   child.on('error', (e) => finish({ id, state: 'failed', text: e.message }));
   child.on('close', (code) => finish(code === 0 ? { id, state: 'done' } : { id, state: 'failed', text: seen.trim().split('\n').at(-1)?.slice(0, 200) || `exited with ${code}` }));
   on({ id, state: 'started' });

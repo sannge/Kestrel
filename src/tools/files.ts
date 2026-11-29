@@ -6,7 +6,7 @@ import { checkRead, checkWrite } from '../safety/index.ts';
 import { clip, defineTool, MAX_PICTURE, sniff, type ToolCtx } from './tool.ts';
 
 const MAX_READ = 400_000;
-const inside = (p: string, dir: string) => { const r = nodePath.relative(dir, p); return !!r && !r.startsWith('..') && !nodePath.isAbsolute(r); };
+export const inside = (p: string, dir: string) => { const r = nodePath.relative(dir, p); return !!r && !r.startsWith('..') && !nodePath.isAbsolute(r); };
 /** Keeps the old copy before a change, in Kestrel's own folder (where no tool can write), by day; a month is kept. */
 async function backUp(abs: string, ctx: ToolCtx): Promise<string> {
   if (!ctx.backups || !fs.existsSync(abs)) return '';
@@ -26,6 +26,7 @@ export const readFile = defineTool({
   async run({ path }, ctx) {
     const abs = checkRead(path, ctx.home, where(ctx)).path, st = await fs.promises.stat(abs);
     if (st.isDirectory()) return `${path} is a folder; use list_files.`;
+    if (!st.isFile()) return `${path} is not a regular file (a pipe or device), so I won't read it.`;
     if (st.size > MAX_READ) return `${path} is ${Math.round(st.size / 1024)} KB, too big to read whole. Ask for a smaller file or use a command such as head.`;
     const buf = await fs.promises.readFile(abs);
     if (buf.subarray(0, 8000).includes(0)) return `${path} is a binary file.`;

@@ -11,7 +11,6 @@ import { cleanEmbed, cleanLocal, cleanNotesDir, saveSettings } from '../config/d
 import { LocalEmbedder } from '../memory/embed.ts';
 import { systemPrompt } from '../brains/brain.ts';
 import { LIVE_WS, liveSetup, mintLiveToken, pickLiveModel } from './live.ts';
-import { verify } from '../audit/log.ts';
 import { MODES } from '../safety/mode.ts';
 import { accountRoutes } from './accounts.ts';
 import { editFile } from './window.ts';
@@ -86,14 +85,12 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           const was = JSON.stringify([app.settings.notesDir, app.settings.embed]);
           const notesDir = b.notesDir === undefined ? app.settings.notesDir : cleanNotesDir(b.notesDir, app.home);
           if (b.model !== undefined && b.model !== null && (typeof b.model !== 'string' || b.model.length > 100)) return send(400, { error: 'That model name doesn’t look right.' });
+          if (b.mode !== undefined && !MODES.includes(b.mode)) return send(400, { error: 'That permission mode doesn’t exist.' }); // before anything changes
           const model = b.model === undefined ? app.settings.model : b.model || undefined;
           const local = b.local === undefined ? app.settings.local : cleanLocal(b.local);
           if (model !== app.settings.model || JSON.stringify(local) !== JSON.stringify(app.settings.local)) app.forgetBrains();
           Object.assign(app.settings, { notesDir, model, local }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {}, typeof b.autoUpdate === 'boolean' ? { autoUpdate: b.autoUpdate } : {});
-          if (b.mode !== undefined && b.mode !== app.settings.mode) {
-            if (!MODES.includes(b.mode)) return send(400, { error: 'That permission mode doesn’t exist.' });
-            app.audit.write({ kind: 'mode', note: `${app.settings.mode} -> ${b.mode}` }); app.settings.mode = b.mode;
-          }
+          if (b.mode !== undefined && b.mode !== app.settings.mode) { app.audit.write({ kind: 'mode', note: `${app.settings.mode} -> ${b.mode}` }); app.settings.mode = b.mode; }
           app.talk?.rearm();
           if (typeof b.openAtLogin === 'boolean' && b.openAtLogin !== openAtLogin()) setOpenAtLogin(b.openAtLogin);
           saveSettings(app.settings, app.dir);
@@ -110,7 +107,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           if (!app.running && !handle) app.session.newTurn();
           return send(200, { url: `${LIVE_WS}?access_token=${encodeURIComponent(await mintLiveToken(key, setup))}`, setup });
         }
-        case '/api/accounts': case '/api/accounts/login': case '/api/accounts/open': case '/api/accounts/code': case '/api/accounts/cancel': case '/api/accounts/logout': case '/api/accounts/test': case '/api/accounts/embed-test':
+        case '/api/accounts': case '/api/accounts/login': case '/api/accounts/open': case '/api/accounts/code': case '/api/accounts/cancel': case '/api/accounts/logout': case '/api/accounts/test': case '/api/accounts/embed-test': case '/api/accounts/local-test':
           return send(...(await accounts(url.pathname, b)));
         case '/api/live/tool': { // only for the chat voice mode was started in, and only until Stop or New chat
           const live = app.live;
@@ -127,13 +124,13 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
     server.listen(port, '127.0.0.1', resolve);
   });
   origin = app.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  return { url: origin, get openUrl() { return openLink(); }, launchKey, get windows() { return clients.size; }, close: () => new Promise((r) => { clearTimeout(idle); for (const c of clients) c.end(); clients.clear(); server.close(() => r()); }) };
+  return { url: origin, get openUrl() { return openLink(); }, launchKey, get windows() { return clients.size; }, close: () => new Promise((r) => { clearTimeout(idle); for (const c of clients) c.end(); clients.clear(); server.close(() => r()); server.closeAllConnections(); }) }; // in-flight requests (a 3-minute Test) never hold up quitting
 }
 
 function state(app: App) {
   return {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
-    keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
+    keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: app.audit.verified,
     brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }, { id: 'gemini', label: 'Gemini', note: 'free key' }, { id: 'local', label: 'Local model', note: 'on this computer' }],
     servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, version: VERSION, updates: !!target(), embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(), localTalk: !!app.talk,
   };

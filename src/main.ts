@@ -11,11 +11,12 @@ import { openWindow } from './server/window.ts';
 import { verify } from './audit/log.ts';
 import { setSecret } from './config/secrets.ts';
 import { dataDir } from './config/dirs.ts';
-import { isRunning, showRunning, startDetached, writeInstance } from './server/instance.ts';
+import { isRunning, showRunning, startDetached, takeLock, writeInstance } from './server/instance.ts';
 import { install, target, watchUpdates, type Ready } from './update/update.ts';
 import { notify } from './core/notify.ts';
 
 const [cmd, arg] = process.argv.slice(2), background = process.argv.includes('--background');
+process.on('unhandledRejection', (e) => console.error('[kestrel] unhandled:', e)); // first, so startup's own awaits are covered too: logged, never a silent exit
 
 async function readHidden(prompt: string): Promise<string> {
   process.stdout.write(prompt);
@@ -44,10 +45,12 @@ if (cmd === 'audit') {
   console.log('Kestrel is already running: opened its window.');
 } else if (cmd === 'launch') {
   startDetached(dataDir(), process.argv[1]!, background ? ['--background'] : []);
+} else if (!takeLock(dataDir())) { // two launches at once: only one gets the lock, so only one server and one audit writer
+  console.log('Kestrel is already starting or running.');
 } else {
   const app = new App();
   let browser: ReturnType<typeof openWindow>, quitting = false;
-  const quit = async () => { if (quitting) return; quitting = true; forget(); browser?.kill(); app.close(); await srv.close(); process.exit(0); };
+  const quit = async () => { if (quitting) return; quitting = true; setTimeout(() => process.exit(0), 3000).unref(); forget(); browser?.kill(); app.close(); await srv.close(); process.exit(0); };
   // A later window joins the first browser process and its own process exits at once, so keep the first one to close on quit.
   const show = () => { const b = openWindow(srv.openUrl, nodePath.join(app.dir, 'window')); if (!browser || browser.exitCode !== null) browser = b; };
   // Closing the window leaves Kestrel running when it has a menu bar icon, or reminders and tasks to deliver.
@@ -77,5 +80,4 @@ if (cmd === 'audit') {
   if (cmd === '--no-open') console.log(`Open this link to start: ${srv.openUrl}`);
   else if (!background) show();
   process.on('SIGINT', quit); process.on('SIGTERM', quit);
-  process.on('unhandledRejection', (e) => console.error('[kestrel] unhandled:', e)); // logged to kestrel.log, never a silent exit
 }

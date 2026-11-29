@@ -10,6 +10,8 @@ import { Audit, verify } from '../src/audit/log.ts';
 import { HashEmbedder } from '../src/memory/embed.ts';
 import { cleanEnv } from '../src/tools/shell.ts';
 import { htmlToText } from '../src/tools/web.ts';
+import { z } from 'zod';
+import type { Tool } from '../src/tools/tool.ts';
 
 function setup(t: { after: (f: () => void) => void }, answer?: (yes: (y: boolean) => void) => void) {
   const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-session-')));
@@ -97,4 +99,17 @@ test('appending asks, files from outside the notes count as untrusted, and Stop 
   assert.match((await pending).text, /^Stopped/, 'the ask ends at once instead of waiting');
   assert.equal(s.approvals.waiting, 0);
   assert.match((await s.call('list_files', { path: '~' }, stop.signal)).text, /^Stopped/, 'nothing new starts after Stop');
+});
+
+test('a tool that ignores its signal still ends on the step timeout and on Stop', async (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-session-')));
+  const memory = new Memory({ dbFile: nodePath.join(home, '.k', 'm.db'), notesDir: nodePath.join(home, 'Notes'), embedder: new HashEmbedder(64) });
+  const keep = setInterval(() => {}, 1000); // AbortSignal.timeout doesn't hold the event loop open; the app's server does
+  t.after(() => { clearInterval(keep); memory.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  const stuck: Tool = { name: 'stuck', description: 'never returns', schema: z.object({}), effect: 'read', check: () => ({ level: 'safe', reason: 'test' }), run: () => new Promise(() => {}) } as unknown as Tool;
+  const s = new Session({ home, memory, audit: new Audit(nodePath.join(home, '.k', 'a.jsonl')), tools: [stuck], stepTimeoutMs: 100, mode: () => 'auto' });
+  assert.match((await s.call('stuck', {})).text, /took too long/);
+  const stop = new AbortController(), pending = s.call('stuck', {}, stop.signal);
+  setTimeout(() => stop.abort(), 20);
+  assert.match((await pending).text, /^Stopped/);
 });

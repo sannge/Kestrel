@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import nodePath from 'node:path';
 import { z } from 'zod';
 import { checkRead } from '../safety/index.ts';
+import { inside } from './files.ts';
 import { clip, defineTool } from './tool.ts';
 
 const MAX_FILES = 20_000, MAX_SIZE = 1_000_000, MAX_HITS = 60, SKIP = /^(\.|node_modules$|__pycache__$|Library$|AppData$)/;
@@ -34,7 +35,7 @@ export const searchFiles = defineTool({
       }
     }
     ctx.taint.markPrivate(`the ${nodePath.basename(root) || root} folder`);
-    if (nodePath.relative(ctx.memory.notes, root).startsWith('..')) ctx.taint.markUntrusted(`files in ${nodePath.basename(root) || root}`);
+    if (nodePath.relative(ctx.memory.notes, root) && !inside(root, ctx.memory.notes)) ctx.taint.markUntrusted(`files in ${nodePath.basename(root) || root}`);
     return hits.length ? clip(hits.join('\n') + (hits.length >= MAX_HITS ? `\n… stopped at ${MAX_HITS} matches; search a smaller folder or more exact words.` : '')) : `Nothing under ${folder} contains "${text}" (looked at ${Math.min(files, MAX_FILES)} files).`;
   },
 });

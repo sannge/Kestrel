@@ -5,11 +5,11 @@
 export interface Word { v: string; quoted: boolean; glob: boolean; vars: boolean; subst: boolean }
 export interface Redirect { op: string; target: Word | null }
 export interface Part {
-  text: string; pipeIn: boolean; words: Word[]; redirects: Redirect[];
+  text: string; pipeIn: boolean; pipeOut: boolean; words: Word[]; redirects: Redirect[];
   subst: boolean; vars: boolean; background: boolean; heredoc: boolean; group: boolean; escape: boolean;
 }
 
-const newPart = (): Omit<Part, 'text'> => ({ pipeIn: false, words: [], redirects: [], subst: false, vars: false, background: false, heredoc: false, group: false, escape: false });
+const newPart = (): Omit<Part, 'text'> => ({ pipeIn: false, pipeOut: false, words: [], redirects: [], subst: false, vars: false, background: false, heredoc: false, group: false, escape: false });
 const VAR_START = /[A-Za-z_{0-9@*#?!$-]/;
 
 export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {}): Part[] | null {
@@ -36,7 +36,8 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
     if (quote === "'") { if (c === "'") quote = ''; else w().v += c; continue; }
     if (quote === '"') {
       if (c === '"') { quote = ''; continue; }
-      if (!win && c === '\\' && '"$`\\\n'.includes(n)) { w().v += n; i++; continue; }
+      if (!win && c === '\\' && n === '\n') { i++; continue; } // backslash-newline joins lines, as sh does
+      if (!win && c === '\\' && '"$`\\'.includes(n)) { w().v += n; i++; continue; }
       if (!win && c === '$') { if (n === '(') w().subst = true; else if (VAR_START.test(n)) w().vars = true; }
       if (!win && c === '`') w().subst = true;
       if (win && (c === '%' || c === '!')) w().vars = true;
@@ -45,11 +46,12 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
     if (c === ' ' || c === '\t' || c === '\r') { endWord(); continue; }
     if (c === '\n' || c === ';') { endPart(i); start = i + 1; continue; }
     if (!win && c === '#' && !word) { while (i < s.length && s[i] !== '\n') i++; i--; continue; }
+    if (!win && c === '\\' && n === '\n') { i++; continue; }
     if (!win && c === '\\') { if (i + 1 < s.length) { w().v += n; w().quoted = true; i++; } continue; }
     if (c === '"' || (!win && c === "'")) { quote = c; w().quoted = true; continue; }
     if (c === '|') {
       if (n === '|') { endPart(i); start = i + 2; i++; continue; }
-      endPart(i, { pipeIn: true }); start = i + (n === '&' ? 2 : 1); if (n === '&') i++; continue;
+      part.pipeOut = true; endPart(i, { pipeIn: true }); start = i + (n === '&' ? 2 : 1); if (n === '&') i++; continue;
     }
     if (c === '&' && n === '&') { endPart(i); start = i + 2; i++; continue; }
     if (c === '&' && n !== '>') { part.background = true; endPart(i); start = i + 1; continue; }

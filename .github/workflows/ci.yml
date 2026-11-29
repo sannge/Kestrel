@@ -202,7 +202,7 @@ jobs:
           (cd dist && sha256sum * > SHA256SUMS.txt)
           # A release made on GitHub's site creates the tag, so attach to it; otherwise make one.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Kestrel ${TAG#[vV]}" --notes "Download Kestrel-mac-arm64.dmg (Apple silicon) or Kestrel-Setup.exe (Windows). Neither needs Node.js. They aren't code-signed yet, so the first open asks you to confirm: see Install in the README."; fi
+          else gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Kestrel ${TAG#[vV]}" --notes "Download Kestrel-mac-arm64.dmg (Apple silicon) or Kestrel-Setup.exe (Windows). Neither needs Node.js. They aren't code-signed yet, so the first open asks you to confirm: see Install in the README."; fi
 
   # The built-in embedding model: print its pins (for src/memory/embed.ts) and measure it on the memory benchmark.
   model:
