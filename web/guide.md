@@ -77,7 +77,7 @@ A skill is a saved how-to that Kestrel follows, like the steps for your weekly r
 - **The ask box** floats over any app. Type "what's this?" and the answer appears in the box. Esc closes it.
 - **Circle to ask** (Mac): hold Control+Command, drag a ring around something, and ask about just that part.
 - Kestrel can **look** at your screen, **point** and **draw** on it, and **click, type, press keys and scroll** one step at a time. It never touches terminals, System Settings, security prompts, password apps or its own window, and it stops if a different window comes to the front.
-- **The buddy**, a glowing halo that moves with your pointer, shows what Kestrel is doing. Turn it off in Settings.
+- **The halo** sits beside your pointer and moves with it, at the same moment, with no trailing. A teal arc sweeps round it while Kestrel works, a label says what it's doing, and when Kestrel points at something the halo glides there. It never shows in screen pictures. Turn it off in Settings with **Show what Kestrel is doing beside the pointer**.
 - On a Mac, Settings shows whether Screen Recording and Accessibility are on, and **Allow** asks macOS for them. Windows needs nothing.
 
 ## Talking

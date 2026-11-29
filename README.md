@@ -84,7 +84,7 @@ Open **Settings** (the gear at the top). No terminal needed.
 | **ChatGPT subscription** | The same, with ChatGPT's own sign-in page. |
 | **Gemini key** | Free from [Google AI Studio](https://aistudio.google.com/apikey). Paste it once; it goes to your system keychain and is never shown again. It's used for Gemini as a brain and for Gemini Live voice. **Test** opens a short voice session. |
 | **Voice** | Talk with the brain you chose, using your computer's own speech, or with Gemini Live. **"Hey Kestrel"** listens hands-free; it's off until you turn it on. |
-| **Screen** | On a Mac, **Allow** asks for Screen Recording and Accessibility; turn Kestrel on in System Settings when it opens. Also the pointer buddy, and opening Kestrel when you log in. |
+| **Screen** | On a Mac, **Allow** asks for Screen Recording and Accessibility; turn Kestrel on in System Settings when it opens. Also the halo by the pointer, and opening Kestrel when you log in. |
 | **Memory search** | Built-in model, your own embeddings server (Ollama, LM Studio), or basic. **Test** embeds one sentence. |
 | **Claude API key** | Optional, for the Claude API brain instead of a subscription. |
 
@@ -92,7 +92,7 @@ Kestrel never sees your passwords or sign-in tokens: each provider's own program
 
 <img alt="Kestrel's Settings: the notes folder, the built-in memory search model, and your own tool servers with Edit the list, Reconnect and Save key" src="docs/screenshots/settings-memory.png" width="760">
 
-<img alt="Kestrel's Settings: talking with the chosen brain and the wake word, the Mac screen permissions with both turned on, the keys, the pointer buddy and open at login" src="docs/screenshots/settings-screen.png" width="760">
+<img alt="Kestrel's Settings: talking with the chosen brain and the wake word, the Mac screen permissions with both turned on, the keys, the halo by the pointer and open at login" src="docs/screenshots/settings-screen.png" width="760">
 
 ## On your screen
 
@@ -112,7 +112,7 @@ Recorded on a Mac by `scripts/overlay-demo.ts` in CI. Kestrel's marks normally n
 - **Looking** takes one picture of the screen the pointer is on. Password apps are never looked at.
 - **Pointing and drawing** (a pointer, rings, boxes, arrows, labels) only mark your own screen, so they don't ask. They never show in screen pictures either.
 - **Clicking and typing** are done one step at a time, naming what they touch. In Auto, a click on a Send, Submit, Pay or Delete-type control, or a key like Enter, asks first. Terminals, System Settings, security prompts, password apps and Kestrel's own window are never touched, and if a different window comes to the front the step stops.
-- **The buddy**, a glowing halo that moves with your pointer, shows what Kestrel is doing. Turn it off in Settings.
+- **The halo** sits beside your pointer and moves with it, at the same moment, with no trailing. A teal arc sweeps round it while Kestrel works, a label says what it's doing, and when Kestrel points at something the halo glides there. It never shows in screen pictures. Turn it off in Settings with **Show what Kestrel is doing beside the pointer**.
 - **Permissions on a Mac**: Settings shows whether Screen Recording and Accessibility are on, and its **Allow** buttons ask macOS for them. Windows needs none.
 
 ## Your notes, tools and skills
