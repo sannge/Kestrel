@@ -82,7 +82,7 @@ jobs:
           if (-not (Test-Path $lnk) -or -not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kestrel.lnk'))) { throw 'shortcuts missing' }
           if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel')) { throw 'not listed in Apps' }
           '{0:N0} MB installed' -f ((Get-ChildItem "$env:LOCALAPPDATA\\Programs\\Kestrel" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
-          Note 'launch'; Start-Process $lnk
+          Start-Process $lnk
           node scripts/smoke-launch.ts; if ($LASTEXITCODE) { throw 'smoke failed' }
           Start-Process $lnk; Start-Sleep 5; & ./install/install.ps1
           & ./install/install.ps1 -Uninstall
