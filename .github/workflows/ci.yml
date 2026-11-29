@@ -130,8 +130,15 @@ jobs:
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           & $iscc /Q "/DSrc=$env:RUNNER_TEMP\pkg\Kestrel" "/DVersion=$v" /Odist install\kestrel.iss; if ($LASTEXITCODE) { throw 'ISCC failed' }
           Get-ChildItem dist | Format-Table Name, @{ n = 'MB'; e = { [int]($_.Length / 1MB) } }
-          Start-Process dist\Kestrel-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           $dir = "$env:LOCALAPPDATA\Programs\Kestrel"; $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kestrel.lnk'
+          # Waits for the setup program itself, not for what it starts (Start-Process -Wait waits for those too, and once
+          # hung the whole job until the 30-minute limit), and gives up after 5 minutes naming what was still running.
+          function Setup($exe) {
+            $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $null = $p.Handle # keeps ExitCode readable
+            if (-not $p.WaitForExit(300000)) { Get-Process | Where-Object Path -like "$dir*" | Format-Table Id, Path; throw "$exe did not finish in 5 minutes" }
+            $p.WaitForExit(); $p.ExitCode
+          }
+          if (Setup dist\Kestrel-Setup.exe) { throw 'install failed' }
           if (-not (Test-Path $lnk) -or -not (Test-Path "$dir\node.exe")) { throw 'not installed' }
           Start-Process $lnk
           node scripts/smoke-launch.ts; if ($LASTEXITCODE) { throw 'smoke failed' }
@@ -139,9 +146,9 @@ jobs:
           $running = { Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq "$dir\node.exe" }
           Start-Process $lnk; for ($i = 0; ($i -lt 60) -and -not (& $running); $i++) { Start-Sleep 1 }
           if (-not (& $running)) { throw 'relaunch failed' }
-          $u = Start-Process dist\Kestrel-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-          if ($u.ExitCode -or -not (Test-Path "$dir\node.exe")) { throw "update over a running copy failed ($($u.ExitCode))" }
-          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $u = Setup dist\Kestrel-Setup.exe
+          if ($u -or -not (Test-Path "$dir\node.exe")) { throw "update over a running copy failed ($u)" }
+          $null = Setup "$dir\unins000.exe"
           for ($i = 0; ($i -lt 60) -and (Test-Path "$dir\node.exe"); $i++) { Start-Sleep 1 }
           if ((Test-Path $lnk) -or (Test-Path "$dir\node.exe")) { throw 'uninstall left files' }
       - uses: actions/upload-artifact@v4
