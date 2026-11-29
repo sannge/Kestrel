@@ -13,8 +13,8 @@ export function dataDir(env = process.env, platform = process.platform, home = o
 
 /** builtin: a small model that runs inside Kestrel; endpoint: any OpenAI-compatible server (Ollama, LM Studio); basic: offline word hashing. */
 export interface EmbedSettings { kind: 'builtin' | 'endpoint' | 'basic'; url?: string; model?: string; dim?: number }
-export interface Settings { brain: 'claude' | 'chatgpt' | 'api' | 'local' | 'gemini'; local?: { url: string; model: string }; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean; embed: EmbedSettings; buddy: boolean; talk: 'local' | 'live'; wake: boolean; mode: Mode }
-const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodePath.join(home, 'Documents', 'Kestrel Notes'), readOnly: [], port: 4317, voice: true, embed: { kind: 'builtin' }, buddy: true, talk: 'local', wake: false, mode: 'auto' });
+export interface Settings { brain: 'claude' | 'chatgpt' | 'api' | 'local' | 'gemini'; local?: { url: string; model: string }; model?: string; notesDir: string; readOnly: string[]; port: number; voice: boolean; embed: EmbedSettings; buddy: boolean; talk: 'local' | 'live'; wake: boolean; mode: Mode; autoUpdate: boolean }
+const DEFAULTS = (home: string): Settings => ({ brain: 'claude', notesDir: nodePath.join(home, 'Documents', 'Kestrel Notes'), readOnly: [], port: 4317, voice: true, embed: { kind: 'builtin' }, buddy: true, talk: 'local', wake: false, mode: 'auto', autoUpdate: true });
 
 export function loadSettings(dir = dataDir(), home = os.homedir()): Settings {
   const file = nodePath.join(dir, 'settings.json');

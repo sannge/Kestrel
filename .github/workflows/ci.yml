@@ -1,13 +1,13 @@
 name: ci
-# A rebuild from the Actions page names itself after the release it replaces.
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('Rebuild {0} from {1}', inputs.release || 'the latest release', github.ref_name) || '' }}
+# A release from the Actions page names itself after the release it makes or replaces.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Release {0} from {1}', inputs.release || 'the version in package.json', github.ref_name) || '' }}
 on:
   push:
   pull_request:
   workflow_dispatch:
     inputs:
       release:
-        description: Release to replace (leave empty for the latest)
+        description: Release to make or replace (leave empty for the version in package.json)
         required: false
 permissions:
   contents: read
@@ -117,6 +117,8 @@ jobs:
           codesign --verify ~/Applications/Kestrel.app && test -x ~/Applications/Kestrel.app/Contents/Resources/node
           ~/Applications/Kestrel.app/Contents/MacOS/Kestrel
           node scripts/smoke-launch.ts
+          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel
+          node scripts/check-update.ts dist/Kestrel-mac-arm64.dmg
           rm -rf ~/Applications/Kestrel.app
       - name: Kestrel-Setup.exe
         if: runner.os == 'Windows'
@@ -148,6 +150,9 @@ jobs:
           if (-not (& $running)) { throw 'relaunch failed' }
           $u = Setup dist\Kestrel-Setup.exe
           if ($u -or -not (Test-Path "$dir\node.exe")) { throw "update over a running copy failed ($u)" }
+          # Kestrel updates itself: the running copy hands the setup to its updater, quits, and comes back in the background.
+          Start-Process $lnk; for ($i = 0; ($i -lt 60) -and -not (& $running); $i++) { Start-Sleep 1 }
+          node scripts/check-update.ts dist\Kestrel-Setup.exe; if ($LASTEXITCODE) { throw 'self-update failed' }
           $null = Setup "$dir\unins000.exe"
           for ($i = 0; ($i -lt 60) -and (Test-Path "$dir\node.exe"); $i++) { Start-Sleep 1 }
           if ((Test-Path $lnk) -or (Test-Path "$dir\node.exe")) { throw 'uninstall left files' }
@@ -156,27 +161,30 @@ jobs:
           name: kestrel-${{ runner.os }}
           path: dist/*
 
-  # A rebuild started from the Actions page says straight away which release it will replace.
+  # A release started from the Actions page says straight away which release it makes or replaces, and stops if that
+  # isn't the version in package.json: installed copies compare that version with the release's to know they're behind.
   version:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release }}
           REF: ${{ github.ref_name }}
         run: |
           [ "$REF" = main ] || { echo "::error::Run it from main, not $REF."; exit 1; }
-          TAG=${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)}
-          echo "::notice::Once every check passes, this replaces the files on $TAG."
+          V=$(jq -r .version package.json); TAG=${TAG:-v$V}
+          [ "${TAG#[vV]}" = "$V" ] || { echo "::error::$TAG isn't the version in package.json ($V). Leave the box empty to release v$V."; exit 1; }
+          echo "::notice::Once every check passes, this makes or replaces release $TAG."
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: [test, install, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: kestrel-*
@@ -187,7 +195,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release || (github.event_name == 'push' && github.ref_name) || '' }}
         run: |
-          TAG=${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)} # the box left empty: the latest release
+          V=$(jq -r .version package.json); TAG=${TAG:-v$V} # the box left empty: the version in package.json
+          [ "${TAG#[vV]}" = "$V" ] || { echo "::error::$TAG isn't the version in package.json ($V)."; exit 1; }
           (cd dist && sha256sum * > SHA256SUMS.txt)
           # A release made on GitHub's site creates the tag, so attach to it; otherwise make one.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber

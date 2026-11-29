@@ -43,7 +43,15 @@ Name: "{userdesktop}\Kestrel"; Filename: "{app}\node.exe"; Parameters: "{#Run}";
 
 [Run]
 Filename: "{app}\node.exe"; Parameters: "{#Run}"; WorkingDir: "{%USERPROFILE}"; Description: "Open Kestrel"; Flags: nowait postinstall skipifsilent runminimized
+; Kestrel's own updater passes /relaunch=1 when the copy it replaced was staying open, so it comes back in the background.
+Filename: "{app}\node.exe"; Parameters: "{#Run} --background"; WorkingDir: "{%USERPROFILE}"; Flags: nowait runhidden; Check: Relaunch
 
 [UninstallRun]
 ; Stop only the Kestrel running from this folder, so its files can be removed.
 Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq '{app}\node.exe' | Stop-Process -Force; Get-Process kestrel-helper -ErrorAction SilentlyContinue | Where-Object Path -like '{app}\*' | Stop-Process -Force; Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Kestrel -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; RunOnceId: "StopKestrel"
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;

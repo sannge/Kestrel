@@ -127,6 +127,11 @@
       <label class="check"><input type="checkbox" name="buddy"> Show what Kestrel is doing beside the pointer</label>
       <label class="check"><input type="checkbox" name="openAtLogin"> Open Kestrel when I log in, waiting in the <span id="tray-name">menu bar</span></label>
     </fieldset>
+    <fieldset id="update-set">
+      <legend>Updates</legend>
+      <p class="muted small">This is Kestrel <span id="version"></span>. A newer release on GitHub downloads by itself, is checked against its checksums, and installs the next time Kestrel is idle.</p>
+      <label class="check"><input type="checkbox" name="autoUpdate"> Update Kestrel automatically</label>
+    </fieldset>
     <p class="small bad" id="settings-err" role="alert"></p>
     <menu><button value="cancel" class="ghost">Close</button><button type="button" class="primary" id="settings-save">Save</button></menu>
   </form>

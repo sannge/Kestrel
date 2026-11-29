@@ -16,6 +16,7 @@ import { MODES } from '../safety/mode.ts';
 import { accountRoutes } from './accounts.ts';
 import { editFile } from './window.ts';
 import { openAtLogin, setOpenAtLogin } from '../config/login.ts';
+import { VERSION, target } from '../update/update.ts';
 
 const WEB = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 const STATIC: Record<string, string> = Object.fromEntries(['app.js', 'app.css', 'md.js', 'viz.js', 'voice.js', 'mic.js', 'settings.js', 'guide.md', 'icon.svg', 'fonts/bricolage-grotesque.woff2'].map((f) => [`/${f}`, f]).concat([['/', 'index.html']]));
@@ -24,7 +25,7 @@ const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; font-src '
 const HEADERS = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'cache-control': 'no-store', 'cross-origin-opener-policy': 'same-origin' };
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
-export interface Started { url: string; openUrl: string; launchKey: string; close: () => Promise<void> }
+export interface Started { url: string; openUrl: string; launchKey: string; readonly windows: number; close: () => Promise<void> }
 /** show: open the window again (asked by a second launch). onIdle: no window has been connected for idleMs. */
 export interface ServerOpts { show?: () => void; onIdle?: () => void; idleMs?: number }
 
@@ -88,7 +89,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
           const model = b.model === undefined ? app.settings.model : b.model || undefined;
           const local = b.local === undefined ? app.settings.local : cleanLocal(b.local);
           if (model !== app.settings.model || JSON.stringify(local) !== JSON.stringify(app.settings.local)) app.forgetBrains();
-          Object.assign(app.settings, { notesDir, model, local }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {});
+          Object.assign(app.settings, { notesDir, model, local }, b.embed ? { embed: cleanEmbed(b.embed) } : {}, typeof b.buddy === 'boolean' ? { buddy: b.buddy } : {}, b.talk === 'local' || b.talk === 'live' ? { talk: b.talk } : {}, typeof b.wake === 'boolean' ? { wake: b.wake } : {}, typeof b.autoUpdate === 'boolean' ? { autoUpdate: b.autoUpdate } : {});
           if (b.mode !== undefined && b.mode !== app.settings.mode) {
             if (!MODES.includes(b.mode)) return send(400, { error: 'That permission mode doesn’t exist.' });
             app.audit.write({ kind: 'mode', note: `${app.settings.mode} -> ${b.mode}` }); app.settings.mode = b.mode;
@@ -126,7 +127,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
     server.listen(port, '127.0.0.1', resolve);
   });
   origin = app.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  return { url: origin, get openUrl() { return openLink(); }, launchKey, close: () => new Promise((r) => { clearTimeout(idle); for (const c of clients) c.end(); clients.clear(); server.close(() => r()); }) };
+  return { url: origin, get openUrl() { return openLink(); }, launchKey, get windows() { return clients.size; }, close: () => new Promise((r) => { clearTimeout(idle); for (const c of clients) c.end(); clients.clear(); server.close(() => r()); }) };
 }
 
 function state(app: App) {
@@ -134,7 +135,7 @@ function state(app: App) {
     brain: app.settings.brain, running: app.running, taint: app.session.taint.state, approvals: app.session.approvals.pending, settings: app.settings,
     keys: { anthropic: !!getSecret('anthropic_api_key'), gemini: !!getSecret('gemini_api_key') }, audit: verify(app.audit.file),
     brains: [{ id: 'claude', label: 'Claude', note: 'your Claude subscription' }, { id: 'chatgpt', label: 'ChatGPT', note: 'your ChatGPT subscription' }, { id: 'api', label: 'Claude API', note: 'pay as you go' }, { id: 'gemini', label: 'Gemini', note: 'free key' }, { id: 'local', label: 'Local model', note: 'on this computer' }],
-    servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(), localTalk: !!app.talk,
+    servers: { file: app.servers.file, status: app.servers.status }, platform: process.platform, version: VERSION, updates: !!target(), embedder: app.memory.embedder.id, builtinEmbed: LocalEmbedder.installed(), localTalk: !!app.talk,
   };
 }
 function body(req: http.IncomingMessage): Promise<unknown> {

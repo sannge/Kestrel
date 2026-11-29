@@ -12,6 +12,8 @@ import { verify } from './audit/log.ts';
 import { setSecret } from './config/secrets.ts';
 import { dataDir } from './config/dirs.ts';
 import { isRunning, showRunning, startDetached, writeInstance } from './server/instance.ts';
+import { install, target, watchUpdates, type Ready } from './update/update.ts';
+import { notify } from './core/notify.ts';
 
 const [cmd, arg] = process.argv.slice(2), background = process.argv.includes('--background');
 
@@ -49,10 +51,25 @@ if (cmd === 'audit') {
   // A later window joins the first browser process and its own process exits at once, so keep the first one to close on quit.
   const show = () => { const b = openWindow(srv.openUrl, nodePath.join(app.dir, 'window')); if (!browser || browser.exitCode !== null) browser = b; };
   // Closing the window leaves Kestrel running when it has a menu bar icon, or reminders and tasks to deliver.
-  const idle = () => { if (!app.jobs.list.length && !app.screenAccess) void quit(); };
+  // A downloaded update installs then: Kestrel quits for it, and opens again in the background if it was staying.
+  let update: Ready | null = null;
+  const idle = () => {
+    const stay = !!(app.jobs.list.length || app.screenAccess);
+    if (update) return void (app.running || apply(stay)); // mid-turn: it installs when the turn ends
+    if (!stay) void quit();
+  };
+  const apply = async (relaunch: boolean) => { // a failed install leaves Kestrel as it was: still open if it was staying
+    const u = update!; update = null;
+    const ok = await install(u, target()!.place, relaunch, nodePath.join(app.dir, 'kestrel.log')).then(() => true, (e: Error) => { console.error('[kestrel] update:', e.message); return false; });
+    if (ok) notify(`Updating Kestrel to ${u.version}.`);
+    if (ok || !relaunch) void quit();
+  };
   const srv = await startServer(app, undefined, cmd === '--no-open' ? {} : { show, onIdle: idle });
   const forget = writeInstance(app.dir, { port: Number(new URL(srv.url).port), pid: process.pid, key: srv.launchKey });
-  app.screen.on('open', () => show()).on('quit', () => void quit());
+  app.screen.on('open', () => show()).on('quit', () => void (update ? apply(false) : quit()));
+  const ready = () => { if (update && !srv.windows && !app.running) idle(); };
+  watchUpdates(() => app.settings.autoUpdate, nodePath.join(app.dir, 'update'), (u) => { update = u; ready(); });
+  app.on((e) => { if (e.type === 'turn' && !e.running) ready(); });
   void app.startScreen(); // the menu bar icon, the talk key and the buddy; it never holds up the window
   await Promise.all([app.syncMemory().catch(() => {}), app.startServers().catch((e) => console.error('[kestrel] tool servers:', e))]);
   app.startJobs();

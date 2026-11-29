@@ -54,7 +54,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/sannge/Kestrel/main/install/install.ps1 | iex
 ```
 
-Kestrel appears in Applications and on the Desktop on a Mac, and in the Start menu and on the Desktop on Windows. Run the same line again, or download the newer release, to update. It takes about 1 GB of disk on a Mac and 1.1 GB on Windows, mostly the Claude and ChatGPT sign-in programs, which come with it so there's nothing else to install. Your notes, settings and keys are never touched by an install or an update.
+Kestrel appears in Applications and on the Desktop on a Mac, and in the Start menu and on the Desktop on Windows. Kestrel updates itself: every few hours it looks for a newer release here, checks the download against the release's checksums, and installs it the next time it's idle. Turn that off in **Settings > Updates**. Running the same line again, or downloading the newer release, also updates it. It takes about 1 GB of disk on a Mac and 1.1 GB on Windows, mostly the Claude and ChatGPT sign-in programs, which come with it so there's nothing else to install. Your notes, settings and keys are never touched by an install or an update.
 
 **Uninstall** a one-line install:
 

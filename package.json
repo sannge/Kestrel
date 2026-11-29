@@ -1,6 +1,6 @@
 {
   "name": "kestrel",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A personal AI assistant for Windows and macOS with SQLite + sqlite-vec memory and a strict safety policy. Runs on a Claude or ChatGPT subscription, or an API key.",
   "license": "MIT",
   "private": true,
