@@ -28,7 +28,7 @@ export function newer(tag: string, current: string): boolean {
 
 /** What an update replaces: the Kestrel.app bundle on an Apple silicon Mac, the install folder on Windows; null otherwise. */
 export function target(root = ROOT, platform = process.platform, arch = process.arch, env = process.env): Target | null {
-  if (platform === 'darwin' && arch === 'arm64' && /\.app\/Contents\/Resources\/app$/.test(root)) return { asset: 'Kestrel-mac-arm64.dmg', place: nodePath.resolve(root, '../../..') };
+  if (platform === 'darwin' && arch === 'arm64' && /\.app\/Contents\/Resources\/app$/.test(root)) return { asset: 'Kestrel-mac-arm64.dmg', place: nodePath.posix.resolve(root, '../../..') };
   if (platform === 'win32' && env.LOCALAPPDATA && root.toLowerCase() === nodePath.win32.join(env.LOCALAPPDATA, 'Programs', 'Kestrel').toLowerCase()) return { asset: 'Kestrel-Setup.exe', place: root };
   return null;
 }
