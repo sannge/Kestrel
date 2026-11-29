@@ -14,6 +14,23 @@ static class Native {
   [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] internal static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
   [DllImport("user32.dll", SetLastError = true)] internal static extern uint SendInput(uint count, INPUT[] inputs, int size);
+  // The companion's own window: moved by a low-level mouse hook and drawn with per-pixel alpha.
+  internal delegate IntPtr HookProc(int code, IntPtr msg, IntPtr info);
+  [DllImport("user32.dll")] internal static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
+  [DllImport("user32.dll")] internal static extern bool UnhookWindowsHookEx(IntPtr hook);
+  [DllImport("user32.dll")] internal static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr msg, IntPtr info);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] internal static extern IntPtr GetModuleHandle(string name);
+  [DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int w, int h, uint flags);
+  [DllImport("user32.dll")] internal static extern bool UpdateLayeredWindow(IntPtr hWnd, IntPtr dst, IntPtr at, ref SIZE size, IntPtr src, ref POINT from, uint key, ref BLEND blend, uint flags);
+  [DllImport("user32.dll")] internal static extern IntPtr GetDC(IntPtr hWnd);
+  [DllImport("user32.dll")] internal static extern int ReleaseDC(IntPtr hWnd, IntPtr dc);
+  [DllImport("gdi32.dll")] internal static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] internal static extern bool DeleteDC(IntPtr dc);
+  [DllImport("gdi32.dll")] internal static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+  [DllImport("gdi32.dll")] internal static extern bool DeleteObject(IntPtr obj);
+  [StructLayout(LayoutKind.Sequential)] internal struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] internal struct SIZE { public int cx, cy; }
+  [StructLayout(LayoutKind.Sequential, Pack = 1)] internal struct BLEND { public byte op, flags, alpha, format; }
 
   internal const uint MOUSE = 0, KEYBOARD = 1;
   [StructLayout(LayoutKind.Sequential)] internal struct INPUT { public uint type; public InputUnion u; }

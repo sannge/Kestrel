@@ -1,6 +1,6 @@
 // Kestrel on top of the screen: a see-through, click-through layer on every display that never shows in screen
-// pictures. It holds the buddy (a dot that follows the pointer, with what Kestrel is doing), the pointer Kestrel
-// moves to show where something is, and the boxes, circles, arrows and labels it draws. Positions are global
+// pictures. It holds the boxes, circles, arrows and labels Kestrel draws; the companion by the pointer has a window
+// of its own (companion.swift). Positions are global
 // screen points, top-left origin, the same as the pictures' coordinates.
 import AppKit
 
@@ -9,7 +9,7 @@ let ACCENT = NSColor(srgbRed: 0.145, green: 0.49, blue: 0.878, alpha: 1) // #257
 let SHARING: NSWindow.SharingType = ProcessInfo.processInfo.environment["KESTREL_DEMO_CAPTURE"] == "1" ? .readOnly : .none
 
 final class Canvas: NSView {
-  var origin = CGPoint.zero, shapes: [[String: Any]] = [], dot: CGPoint?, label = ""
+  var origin = CGPoint.zero, shapes: [[String: Any]] = []
   override var isFlipped: Bool { true }
   func local(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x - origin.x, y: y - origin.y) }
 
@@ -36,19 +36,14 @@ final class Canvas: NSView {
       ACCENT.setStroke(); path.stroke() // set each time: drawing a label's text leaves the stroke colour white
       if !text.isEmpty { pill(text, at: CGPoint(x: p.x, y: max(0, p.y - 30))) }
     }
-    guard let d = dot else { return }
-    let p = local(d.x, d.y), r = NSRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14)
-    NSColor.white.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: -2, dy: -2)).fill()
-    ACCENT.setFill(); NSBezierPath(ovalIn: r).fill()
-    if !label.isEmpty { pill(label, at: CGPoint(x: p.x + 14, y: p.y + 6)) }
   }
 }
 
 @MainActor final class Overlay {
   static let shared = Overlay()
   var layers: [(NSWindow, Canvas)] = [], shapes: [[String: Any]] = [], clearAt = Date.distantPast
-  var buddyOn = false, buddyText = "", target: CGPoint?, targetLabel = "", targetUntil = Date.distantPast, dot: CGPoint?
-  var timer: Timer?
+  var buddyOn = false, buddyText = "", target: CGPoint?, targetLabel = "", targetUntil = Date.distantPast
+  var timer: Timer?, dirty = false // the full-screen layers redraw only when the marks change
 
   func start() {
     guard layers.isEmpty else { return }
@@ -57,6 +52,7 @@ final class Canvas: NSView {
   }
   func build() {
     for (w, _) in layers { w.orderOut(nil) }
+    dirty = true
     layers = NSScreen.screens.map { screen in
       let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
       w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false; w.ignoresMouseEvents = true; w.isReleasedWhenClosed = false
@@ -68,18 +64,17 @@ final class Canvas: NSView {
       return (w, c)
     }
   }
-  func wake() { if timer == nil { timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in MainActor.assumeIsolated { Overlay.shared.tick() } } } }
+  func wake() { if timer == nil { timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in MainActor.assumeIsolated { Overlay.shared.tick() } } } }
 
   func point(_ p: CGPoint, label: String, seconds: Double) { start(); target = p; targetLabel = label; targetUntil = Date().addingTimeInterval(seconds); wake() }
-  func draw(_ s: [[String: Any]], seconds: Double) { start(); shapes = Array(s.prefix(12)); clearAt = Date().addingTimeInterval(seconds); wake() }
+  func draw(_ s: [[String: Any]], seconds: Double) { start(); shapes = Array(s.prefix(12)); dirty = true; clearAt = Date().addingTimeInterval(seconds); wake() }
   func buddy(on: Bool, text: String) { start(); buddyOn = on; buddyText = text; wake() }
 
   func tick() {
     let now = Date(), pointing = now < targetUntil
-    if now > clearAt { shapes = [] }
-    let mouse = CGEvent(source: nil)?.location ?? .zero, goal = pointing ? target ?? mouse : CGPoint(x: mouse.x + 16, y: mouse.y + 16)
-    dot = (buddyOn || pointing) ? dot.map { CGPoint(x: $0.x + (goal.x - $0.x) * 0.22, y: $0.y + (goal.y - $0.y) * 0.22) } ?? goal : nil
-    for (_, c) in layers { c.shapes = shapes; c.dot = dot; c.label = pointing ? targetLabel : buddyText; c.needsDisplay = true }
-    if dot == nil && shapes.isEmpty { timer?.invalidate(); timer = nil } // nothing left to show: stop until the next request
+    if now > clearAt && !shapes.isEmpty { shapes = []; dirty = true }
+    Companion.shared.update(label: pointing ? targetLabel : buddyOn ? buddyText : nil, glide: pointing ? target : nil)
+    if dirty { dirty = false; for (_, c) in layers { c.shapes = shapes; c.needsDisplay = true } }
+    if !pointing && shapes.isEmpty { timer?.invalidate(); timer = nil } // nothing left to move or draw: the pointer's own events move the companion
   }
 }

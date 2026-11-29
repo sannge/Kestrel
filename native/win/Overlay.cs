@@ -1,7 +1,7 @@
 // Kestrel on top of the screen: one see-through, click-through window over every monitor that Windows keeps out of
-// screen captures. It holds the buddy (a dot that follows the pointer, with what Kestrel is doing), the pointer
-// Kestrel moves to show where something is, and the boxes, circles, arrows and labels it draws. It also owns the
-// keys: Ctrl+Alt with Space to talk, K for the ask box, S to show the window and Escape to stop. Positions are screen pixels, the same as the pictures' coordinates.
+// screen captures. It holds the boxes, circles, arrows and labels Kestrel draws (the companion by the pointer has a
+// window of its own, Companion.cs). It also owns the keys: Ctrl+Alt with Space to talk, K for the ask box, S to show
+// the window and Escape to stop. Positions are screen pixels, the same as the pictures' coordinates.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -14,8 +14,9 @@ class Overlay : Form {
   static readonly Color Accent = Color.FromArgb(0x25, 0x7d, 0xe0), Key = Color.FromArgb(255, 0, 255);
   List<Dictionary<string, object>> shapes = new List<Dictionary<string, object>>();
   DateTime clearAt = DateTime.MinValue, pointUntil = DateTime.MinValue;
-  bool buddyOn; string buddyText = "", pointLabel = ""; PointF target; PointF? dot;
-  readonly Timer timer = new Timer { Interval = 33 };
+  bool buddyOn; string buddyText = "", pointLabel = ""; PointF target;
+  readonly Timer timer = new Timer { Interval = 16 };
+  readonly Companion companion = new Companion();
   NotifyIcon tray;
 
   public Overlay() {
@@ -53,12 +54,9 @@ class Overlay : Form {
 
   void Tick() {
     var now = DateTime.Now; bool pointing = now < pointUntil;
-    if (now > clearAt) shapes = new List<Dictionary<string, object>>();
-    var mouse = Cursor.Position; var goal = pointing ? target : new PointF(mouse.X + 16, mouse.Y + 16);
-    if (buddyOn || pointing) dot = dot.HasValue ? new PointF(dot.Value.X + (goal.X - dot.Value.X) * 0.22f, dot.Value.Y + (goal.Y - dot.Value.Y) * 0.22f) : goal;
-    else dot = null;
-    Invalidate();
-    if (!dot.HasValue && shapes.Count == 0) timer.Stop(); // nothing left to show
+    if (now > clearAt && shapes.Count > 0) { shapes = new List<Dictionary<string, object>>(); Invalidate(); } // this full-screen window repaints only when the marks change
+    companion.Track(pointing ? pointLabel : buddyOn ? buddyText : null, pointing ? target : (PointF?)null);
+    if (!pointing && shapes.Count == 0) timer.Stop(); // nothing left to move or draw: the pointer's own moves move the companion
   }
 
   PointF Local(double x, double y) { return new PointF((float)x - Bounds.X, (float)y - Bounds.Y); }
@@ -91,11 +89,5 @@ class Overlay : Form {
         if (text.Length > 0) Pill(g, text, new PointF(p.X, Math.Max(0, p.Y - 30)));
       }
     }
-    if (!dot.HasValue) return;
-    var c = Local(dot.Value.X, dot.Value.Y);
-    g.FillEllipse(Brushes.White, c.X - 9, c.Y - 9, 18, 18);
-    using (var b = new SolidBrush(Accent)) g.FillEllipse(b, c.X - 7, c.Y - 7, 14, 14);
-    string label = DateTime.Now < pointUntil ? pointLabel : buddyText;
-    if (label.Length > 0) Pill(g, label, new PointF(c.X + 14, c.Y + 6));
   }
 }
