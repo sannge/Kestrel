@@ -14,9 +14,9 @@ A personal AI assistant that lives on your own Mac or Windows PC. It thinks with
 
 <sub>The real app in Auto, rendered in CI with demo notes: a search, a read, a command and a note edit ran straight away (the note was backed up first), and replacing a file outside your notes and projects waits for your yes.</sub>
 
-<img alt="Kestrel on a Mac: the buddy dot follows the pointer across an invoice saying what it's doing, rings the total with &quot;Adds up: $1,240&quot;, underlines the due date and points at it, then boxes the Send button with &quot;Send asks you first&quot; and an arrow" src="docs/screenshots/overlay.gif" width="760">
+<img alt="Kestrel on a Mac: the glowing halo moves with the pointer across an invoice saying what it's doing, rings the total with &quot;Adds up: $1,240&quot;, underlines the due date and points at it, then boxes the Send button with &quot;Send asks you first&quot; and an arrow" src="docs/screenshots/overlay.gif" width="760">
 
-<sub>On a real Mac: the buddy dot follows your pointer and says what Kestrel is doing, then Kestrel rings, underlines, points and boxes parts of the screen. More in [On your screen](#on-your-screen).</sub>
+<sub>On a real Mac: a glowing halo moves with your pointer and says what Kestrel is doing, then Kestrel rings, underlines, points and boxes parts of the screen. More in [On your screen](#on-your-screen).</sub>
 
 New to it? Press **?** at the top of the window for the built-in guide: what Kestrel does and what to do for each feature. It's the same text as [web/guide.md](web/guide.md).
 
@@ -96,7 +96,7 @@ Kestrel never sees your passwords or sign-in tokens: each provider's own program
 
 ## On your screen
 
-<img alt="The total ringed and labelled, the due date underlined with the pointer beside it saying it's due in two weeks" src="docs/screenshots/overlay-marks.png" width="375"> <img alt="The Send button boxed with &quot;Send asks you first&quot;, an arrow to it, and the buddy by the pointer saying &quot;Waiting for your yes&quot;" src="docs/screenshots/overlay.png" width="375">
+<img alt="The total ringed and labelled, the due date underlined with the pointer beside it saying it's due in two weeks" src="docs/screenshots/overlay-marks.png" width="375"> <img alt="The Send button boxed with &quot;Send asks you first&quot;, an arrow to it, and the halo by the pointer saying &quot;Waiting for your yes&quot;" src="docs/screenshots/overlay.png" width="375">
 
 Recorded on a Mac by `scripts/overlay-demo.ts` in CI. Kestrel's marks normally never show in screen pictures, so only that recording turns them on.
 
@@ -112,7 +112,7 @@ Recorded on a Mac by `scripts/overlay-demo.ts` in CI. Kestrel's marks normally n
 - **Looking** takes one picture of the screen the pointer is on. Password apps are never looked at.
 - **Pointing and drawing** (a pointer, rings, boxes, arrows, labels) only mark your own screen, so they don't ask. They never show in screen pictures either.
 - **Clicking and typing** are done one step at a time, naming what they touch. In Auto, a click on a Send, Submit, Pay or Delete-type control, or a key like Enter, asks first. Terminals, System Settings, security prompts, password apps and Kestrel's own window are never touched, and if a different window comes to the front the step stops.
-- **The buddy**, a small dot by your pointer, shows what Kestrel is doing. Turn it off in Settings.
+- **The buddy**, a glowing halo that moves with your pointer, shows what Kestrel is doing. Turn it off in Settings.
 - **Permissions on a Mac**: Settings shows whether Screen Recording and Accessibility are on, and its **Allow** buttons ask macOS for them. Windows needs none.
 
 ## Your notes, tools and skills
