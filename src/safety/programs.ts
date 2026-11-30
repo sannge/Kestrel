@@ -33,10 +33,14 @@ export const LOOK = new Set([
   'sort', 'uniq', 'xxd', 'od', 'hexdump', 'cut', 'tr', 'nl', 'column', 'diff', 'cmp', 'basename', 'dirname', 'realpath', 'readlink',
   'printenv', 'true', 'false', 'test', '[', 'jq', 'man', 'defaults', 'sysctl', 'sed', 'md5', 'md5sum', 'shasum', 'sha256sum', 'cksum',
   'lsof', 'vm_stat', 'sleep', 'free', 'lscpu', 'nproc', 'arch', 'locale', 'tput', 'seq', 'rev', 'fold', 'expand', 'comm', 'join',
-  'paste', 'strings', 'otool', 'nm', 'pgrep', 'pstree',
+  'paste', 'strings', 'otool', 'nm', 'pgrep', 'pstree', 'less', 'more', '[[', 'unset', 'dir', 'where', 'findstr',
 ]);
+/** Shell builtins that set the shell's own options or variables; each NAME=value still gets the hijack check. */
+export const SETTERS = new Set(['export', 'set', 'declare', 'typeset', 'readonly', 'local']);
+/** Variables that swap which program or library runs, or make one run a command: setting one always asks. */
+export const HIJACK = /^(PATH|HOME|ZDOTDIR|IFS|CDPATH|LD_\w*|DYLD_\w*|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5\w*|RUBYOPT|RUBYLIB|BASH_ENV|ENV|GIT_\w*|SHELL|PROMPT_COMMAND|PS[0-4]|PAGER|MANPAGER|MANOPT|SYSTEMD_PAGER|LESS|LESSOPEN|LESSCLOSE|LESSKEY\w*|EDITOR|VISUAL|BROWSER|\w*_ASKPASS|XDG_\w*|CURL_HOME|WGETRC|GCONV_PATH|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|npm_config_\w*|COMSPEC|PATHEXT|PSModulePath)=/i;
 /** Programs that read the files they're given, so a secret named on the line is a secret read. */
-export const READS_ARGS_NOT = new Set(['echo', 'printf', 'which', 'whereis', 'type', 'man', 'seq', 'yes', 'sleep', 'test', '[', 'pgrep', 'mdfind', 'cd']);
+export const READS_ARGS_NOT = new Set(['echo', 'printf', 'which', 'whereis', 'type', 'man', 'seq', 'yes', 'sleep', 'test', '[', '[[', 'pgrep', 'mdfind', 'cd', 'unset', 'eval']);
 /** Always walks a whole tree. */
 export const ALWAYS_RECURSIVE = new Set(['find', 'fd', 'du', 'tree', 'rg', 'ag', 'mdfind', 'tar', '7z', 'ditto', 'rsync']);
 export const DELETERS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'del', 'erase', 'rd', 'remove-item', 'ri']);
@@ -57,9 +61,10 @@ export const CHANGING_FLAGS: Record<string, RegExp> = {
   man: /^(-P|--pager(=.*)?|-H|--html(=.*)?)$/,
   rg: /^(--pre(=.*)?|-z|--search-zip)$/,
   sysctl: /^-w$/,
-  git: /^(--output(=.*)?|-p|--patch|--ext-diff|-c|--exec-path(=.*)?)$/,
+  git: /^(--output(=.*)?|-p|--patch|--ext-diff|-c|--exec-path(=.*)?|--exec(=.*)?|-x|--extcmd(=.*)?|--upload-pack(=.*)?|--receive-pack(=.*)?|--open-files-in-pager(=.*)?|-O.*|--config(=.*)?|--template(=.*)?)$/,
   sed: /^(-i.*|--in-place(=.*)?|-e|--expression(=.*)?|-f|--file(=.*)?)$/,
   date: /^(-s|--set(=.*)?)$/,
+  less: /^(-o.*|-O.*|--log-file(=.*)?|--LOG-FILE(=.*)?|\+.*)$/,
 };
 /** Git list commands become changes with these flags (branch -D, tag -d, remote add ...). */
 export const GIT_CHANGE_ARGS = /^(-d|-D|-m|-M|-c|-C|-f|--delete|--move|--copy|--force|--set-upstream-to(=.*)?|-u|--unset-upstream|add|remove|rm|rename|set-url|set-head|prune|--add|--unset|--replace-all|--edit|-e|--global|--system|--file)$/;

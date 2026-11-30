@@ -1,5 +1,7 @@
 // The local web server behind Kestrel's window. Only this computer can reach it (127.0.0.1), only with the
-// per-launch token (an HttpOnly cookie), only under its own host name (no DNS rebinding) and only from its own page.
+// per-launch cookie, only under its own host name (no DNS rebinding) and only from its own page. Browsers send a
+// 127.0.0.1 cookie to every port, so another local server can replay it: every /api call also proves a page token
+// that only ever travels in the one-time open link's #fragment, never in a response to the cookie.
 import http from 'node:http';
 import fs from 'node:fs';
 import nodePath from 'node:path';
@@ -30,7 +32,7 @@ export interface ServerOpts { show?: () => void; onIdle?: () => void; idleMs?: n
 
 export async function startServer(app: App, port = app.settings.port, opts: ServerOpts = {}): Promise<Started> {
   // An open link works once (it can show up in a process list); the cookie it trades for is a separate secret.
-  const session = randomBytes(32).toString('base64url'), launchKey = randomBytes(32).toString('base64url'), links = new Set<string>();
+  const session = randomBytes(32).toString('base64url'), page = randomBytes(32).toString('base64url'), launchKey = randomBytes(32).toString('base64url'), links = new Set<string>();
   const openLink = () => { const t = randomBytes(32).toString('base64url'); links.add(t); return `${origin}/open?t=${t}`; };
   const clients = new Set<http.ServerResponse>(), accounts = accountRoutes(app);
   let idle: NodeJS.Timeout | undefined;
@@ -50,16 +52,19 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
       if (url.pathname === '/mcp') return void app.bridge.handle(req, res, req.method === 'POST' ? await body(req) : undefined);
       if (url.pathname === '/api/show' && req.method === 'POST') {
         if (!same(String(req.headers['x-kestrel-launch'] ?? ''), launchKey)) return send(403, { error: 'bad key' });
-        opts.show?.(); return send(200);
+        if (!req.headers['x-kestrel-ping']) opts.show?.();
+        return send(200);
       }
       if (url.pathname === '/open') {
         const t = url.searchParams.get('t') ?? '';
         if (!links.delete(t)) return send(403, { error: 'This link was already used. Open Kestrel from its icon.' });
-        res.writeHead(302, { ...HEADERS, location: '/', 'set-cookie': `kestrel=${session}; HttpOnly; SameSite=Strict; Path=/` }).end(); return;
+        res.writeHead(302, { ...HEADERS, location: `/#token=${page}`, 'set-cookie': `kestrel=${session}; HttpOnly; SameSite=Strict; Path=/` }).end(); return;
       }
       const cookie = /(?:^|;\s*)kestrel=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '';
       if (!same(cookie, session)) return send(403, 'Open Kestrel from its own launcher.', 'text/plain; charset=utf-8');
       if (req.method === 'GET' && STATIC[url.pathname]) { const f = STATIC[url.pathname]!; return send(200, fs.readFileSync(nodePath.join(WEB, f), f.endsWith('.woff2') ? undefined : 'utf8'), TYPES[f.split('.').pop()!]); }
+      const token = url.pathname === '/api/events' ? url.searchParams.get('token') : req.headers['x-kestrel-token']; // EventSource can't set headers
+      if (!same(String(token ?? ''), page)) return send(403, { error: 'Open Kestrel again from its icon.' });
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', connection: 'keep-alive' }).write(': hi\n\n');
         if (talk) { talk = false; res.write('data: {"type":"talk"}\n\n'); }

@@ -192,3 +192,17 @@ test('view_image hands the brain a real picture, checked by its bytes, and marks
   assert.equal((await s.call('view_image', { path: '~/fake.png' })).pictures, undefined);
   assert.match((await s.call('view_image', { path: '~/.ssh/id_rsa' })).text, /^Blocked/);
 });
+
+test('a command still running when Kestrel exits is stopped with everything it started', { skip: process.platform === 'win32' }, async (t) => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-exit-')), pidFile = nodePath.join(dir, 'pid'), script = nodePath.join(dir, 'run.ts');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(script, `import { runCommand } from ${JSON.stringify(nodePath.resolve('src/tools/shell.ts'))};
+void runCommand.run({ command: 'sleep 30 & echo $! > ${pidFile}; wait' }, { cwd: ${JSON.stringify(dir)}, win: false, signal: new AbortController().signal, taint: { markPrivate() {} } } as never);
+setTimeout(() => process.exit(0), 500);`);
+  spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', script], { stdio: 'ignore', timeout: 20_000 });
+  const pid = fs.readFileSync(pidFile, 'utf8').trim();
+  await new Promise((r) => setTimeout(r, 200));
+  let stat = ''; try { stat = execFileSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'utf8' }).trim(); } catch { /* gone */ }
+  assert.ok(!stat || stat.startsWith('Z'), `the background sleep (pid ${pid}) outlived Kestrel: ${stat}`);
+});

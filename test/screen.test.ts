@@ -122,9 +122,12 @@ test('the talk key opens the window and starts voice, the buddy follows the turn
   const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); assert.ok(f()); };
   await app.startScreen();
   await until(() => shown === 1); // pressed with no window open: open one...
-  const cookie = (await fetch(srv.openUrl, { redirect: 'manual' })).headers.get('set-cookie')!.split(';')[0]!;
-  const events = (await fetch(`${srv.url}/api/events`, { headers: { cookie } })).body!.getReader();
-  let got = ''; while (!got.includes('"talk"')) got += new TextDecoder().decode((await events.read()).value); // ...which starts voice once it connects
+  const open = await fetch(srv.openUrl, { redirect: 'manual' }), cookie = open.headers.get('set-cookie')!.split(';')[0]!, token = open.headers.get('location')!.split('#token=')[1]!;
+  const res = await fetch(`${srv.url}/api/events?token=${token}`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  const events = res.body!.getReader();
+  let got = ''; // ...which starts voice once it connects; a stream that ends without it fails rather than spinning
+  while (!got.includes('"talk"')) { const r = await events.read(); assert.ok(!r.done, `the event stream ended: ${got}`); got += new TextDecoder().decode(r.value); }
   await events.cancel();
 
   const buddy = () => steps().filter((m) => m.cmd === 'buddy').map(({ on, text }) => ({ on, text }));

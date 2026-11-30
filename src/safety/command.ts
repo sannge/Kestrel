@@ -5,21 +5,22 @@ import { checkRead, checkWrite, inReadOnly, READ_ONLY_REASON, resolvePath, slash
 import { isForkBomb, splitCommand, type Part, type Word } from './lexer.ts';
 import { expandGlob } from './glob.ts';
 import { programRule, progName, positionals, isRecursive, pathArgs } from './rules.ts';
-import { LOOK, WRAPPERS, WRAPPER_VALUES } from './programs.ts';
+import { HIJACK, LOOK, WRAPPERS, WRAPPER_VALUES } from './programs.ts';
 
-/** Variables that swap which program or library runs: setting one always asks. */
-const HIJACK = /^(PATH|HOME|ZDOTDIR|IFS|LD_\w*|DYLD_\w*|NODE_OPTIONS|PYTHONPATH|PYTHONSTARTUP|PERL5\w*|RUBYOPT|BASH_ENV|ENV|GIT_\w*|SHELL|PROMPT_COMMAND)=/;
-export interface CommandOpts { exists?: (p: string) => boolean; cwd?: string; own?: string | null; readOnly?: string[]; win?: boolean }
+/** cwd null: a folder the outer command moved to that I can't tell. */
+export interface CommandOpts { exists?: (p: string) => boolean; cwd?: string | null; own?: string | null; readOnly?: string[]; win?: boolean }
 export interface Ctx { home: string; opts: CommandOpts; win: boolean; cwd: string | null; depth: number }
 
 const FLOW = new Set(['for', 'while', 'until', 'if', 'then', 'else', 'elif', 'do', 'done', 'fi', 'case', 'esac', 'select', 'function', '!', 'in']);
 const SINKS = /^(\/dev\/(null|stdout|stderr|tty)|nul|\$null)$/i;
 
+/** ~user, ~+ (this folder) and ~- (the last one) name folders I can't see; a plain ~ or ~/ is home. */
+const OTHER_TILDE = /(^|[=:])~(?!\/|$|:)/;
 /** $HOME, ${HOME} and %USERPROFILE% are known; every other variable is not. */
-function expandHome(w: Word, home: string): Word {
-  if (!w.vars) return w;
+function expandHome(w: Word, home: string, win = false): Word {
+  if (!w.vars) return !win && OTHER_TILDE.test(w.v) ? { ...w, vars: true } : w;
   const v = w.v.replace(/\$\{HOME\}|\$HOME\b|%USERPROFILE%|%HOMEPATH%|\$env:USERPROFILE|\$env:HOME/gi, slash(home));
-  return { ...w, v, vars: /\$[\w{(]|%\w+%|![\w]+!|\{[^{}]*(,|\.\.)[^{}]*\}/.test(v) }; // a{b,c} stays unknown
+  return { ...w, v, vars: /\$[\w{(]|%\w+%|![\w]+!|\{[^{}]*(,|\.\.)[^{}]*\}/.test(v) || (!win && OTHER_TILDE.test(v)) }; // a{b,c} stays unknown
 }
 
 export function classifyCommand(cmd: string, home: string, opts: CommandOpts = {}, depth = 0): Verdict {
@@ -30,7 +31,7 @@ export function classifyCommand(cmd: string, home: string, opts: CommandOpts = {
   const win = opts.win ?? /^[a-z]:[\\/]/i.test(home);
   const parts = splitCommand(text, { win });
   if (!parts) return ask("I can't tell where that command's quotes end.");
-  const ctx: Ctx = { home, opts, win, cwd: resolvePath(opts.cwd ?? home, home), depth };
+  const ctx: Ctx = { home, opts, win, cwd: opts.cwd === null ? null : resolvePath(opts.cwd ?? home, home), depth };
   return worst(...parts.map((p) => classifyPart(p, ctx)));
 }
 
@@ -41,7 +42,7 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   if (part.heredoc) out.push(ask('That feeds the command text written inline.'));
   if (part.escape) out.push(ask('That uses cmd escapes I check as unknown.'));
   if (part.subst) out.push(ask('That runs a command inside the command.'));
-  let words = part.words.map((w) => expandHome(w, ctx.home));
+  let words = part.words.map((w) => expandHome(w, ctx.home, ctx.win));
   while (words[0] && !words[0].quoted && FLOW.has(words[0].v)) { out.push(review('That is a loop or condition: each step is checked.')); words = words.slice(1); }
   while (words[0] && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push((HIJACK.test(words[0].v) ? ask : review)(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
   // Look through wrappers (env, nohup, timeout 5, xargs ...) to the program that really runs.
@@ -56,18 +57,20 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
       if (/^[A-Za-z_]\w*=/.test(opt)) out.push((HIJACK.test(opt) ? ask : review)('That sets an environment variable for the command.'));
       if (name === 'env' && /^(-S|--split-string)/.test(opt)) out.push(ask('env -S runs a command written as one string.'));
       if (name === 'env' && /^(-C|--chdir)/.test(opt)) ctx.cwd = null;
+      if (name === 'command' && /^-[a-zA-Z]*[vV]/.test(opt)) return worst(...out, ...redirects(part, ctx)); // command -v x only says where x is
       words = words.slice(WRAPPER_VALUES[name]?.has(opt) ? 2 : 1); // -u NAME, -s HUP, -o L: the next word is the option's value
     }
   }
   out.push(...redirects(part, ctx));
   if (!words.length) return worst(...out);
   const head = words[0] as Word;
-  if (head.vars || head.subst || head.glob) return worst(...out, ask("I can't tell which program that runs."));
+  if (head.vars || head.subst || (head.glob && !/^\[\[?$/.test(head.v))) return worst(...out, ask("I can't tell which program that runs."));
   // A program named by its path gets its own rule too (/bin/rm is rm); ./ls posing as ls asks.
   if (/[\\/]/.test(head.v)) out.push((LOOK.has(progName(head.v)) ? ask : review)(`That runs ${head.v} by its path, not a program I know.`));
   const name = progName(head.v), args = words.slice(1);
+  const read = argPaths(name, args, ctx); // before the rule, which may move the shell (cd, source)
   const rule = programRule(name, args, part, ctx), ro = ctx.opts.readOnly ?? [];
-  out.push(rule, ...argPaths(name, args, ctx));
+  out.push(rule, ...read);
   if (ro.length && rule.level !== 'safe' && (ctx.cwd === null || inReadOnly(ctx.cwd, ctx.home, ro))) out.push(block(READ_ONLY_REASON));
   return worst(...out);
 }
@@ -75,7 +78,7 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
 function redirects(part: Part, ctx: Ctx): Verdict[] {
   const out: Verdict[] = [];
   for (const r of part.redirects) {
-    const t = r.target ? expandHome(r.target, ctx.home) : null;
+    const t = r.target ? expandHome(r.target, ctx.home, ctx.win) : null;
     if (!t) continue;
     if (r.op.includes('<') && !r.op.includes('>')) { out.push(readPath(t, ctx, false)); continue; }
     if (!t.quoted && SINKS.test(t.v)) continue;
@@ -119,7 +122,7 @@ function argPaths(name: string, args: Word[], ctx: Ctx): Verdict[] {
   const paths = pathArgs(name, args, ctx.win);
   if (!paths) return [];
   const recursive = isRecursive(name, args);
-  const out = paths.map((w) => readPath(expandHome(w, ctx.home), ctx, recursive));
+  const out = paths.map((w) => readPath(expandHome(w, ctx.home, ctx.win), ctx, recursive));
   if (recursive && !positionals(args, ctx.win).length && ctx.cwd !== null) out.push(checkRead(ctx.cwd, ctx.home, { recursive }));
   return out;
 }

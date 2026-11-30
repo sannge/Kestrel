@@ -18,7 +18,7 @@ export function markdown(src) {
     if (l.startsWith('```')) {
       const lang = l.slice(3).trim().toLowerCase(), body = [];
       while (++i < lines.length && !lines[i].startsWith('```')) body.push(lines[i]);
-      out.push((i < lines.length && FENCES[lang]?.(body.join('\n'))) || `<pre><code>${esc(body.join('\n'))}</code></pre>`); continue; // drawn once it's complete
+      out.push((i < lines.length && Object.hasOwn(FENCES, lang) && FENCES[lang](body.join('\n'))) || `<pre><code>${esc(body.join('\n'))}</code></pre>`); continue; // drawn once it's complete
     }
     if (l.trim().startsWith('$$')) { const body = [l.trim().slice(2)]; while (!body.at(-1).endsWith('$$') && ++i < lines.length) body.push(lines[i]); out.push(math(body.join(' ').replace(/\$\$$/, ''), true)); continue; }
     if (isTable(lines, i)) { const rows = []; while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]); i--; out.push(table(rows, inline)); continue; }

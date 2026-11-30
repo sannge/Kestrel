@@ -71,13 +71,19 @@ mv "$2" "$2.old"; mv "$2.new" "$2" || mv "$2.old" "$2"; rm -rf "$2.old" "$1"
 echo "[kestrel] updated $2"`;
 
 /** Checks the download again, then starts the installer on its own; Kestrel quits right after. relaunch: open again in the background. */
-export async function install(ready: Ready, place: string, relaunch: boolean, log: string, pid = process.pid): Promise<void> {
+export async function install(ready: Ready, place: string, relaunch: boolean, log: string, pid = process.pid, platform = process.platform): Promise<void> {
   if ((await sha256(ready.file)) !== ready.sha) throw new Error('The downloaded update changed on disk, so it was not installed.');
-  const [cmd, args] = process.platform === 'win32'
+  const [cmd, args] = platform === 'win32'
     ? [ready.file, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ...(relaunch ? ['/relaunch=1'] : [])]]
     : ['/bin/sh', ['-c', MAC, 'kestrel-update', ready.file, place, String(pid), relaunch ? '1' : '']];
   const out = fs.openSync(log, 'a');
-  try { spawn(cmd, args, { cwd: nodePath.dirname(ready.file), detached: true, windowsHide: true, stdio: ['ignore', out, out] }).unref(); } finally { fs.closeSync(out); } // the child keeps its own copy
+  try { // the child keeps its own copy of the log. An installer that can't start (blocked, gone) fails the install here:
+    // an 'error' event nobody hears would end Kestrel, which would then quit as if it were updating.
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(cmd, args, { cwd: nodePath.dirname(ready.file), detached: true, windowsHide: true, stdio: ['ignore', out, out] });
+      child.once('error', reject).once('spawn', () => { child.unref(); resolve(); });
+    });
+  } finally { fs.closeSync(out); }
 }
 
 /** Looks a minute after start and every 6 hours while enabled; onReady gets the first update that downloads. */

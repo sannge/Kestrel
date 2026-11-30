@@ -71,7 +71,8 @@ exec "\$N" --disable-warning=ExperimentalWarning "\$R/app/bin/kestrel.mjs" launc
 LAUNCH
 chmod +x "$BUNDLE/Contents/MacOS/Kestrel"
 if [ -n "$PKG" ]; then codesign --force --sign - "$BUNDLE"; echo "Built $BUNDLE"; exit 0; fi
-[ -e "$LINK" ] || ln -s "$BUNDLE" "$LINK"
+# A link left by an older install may point nowhere now: replace links, never a real file someone put there.
+if [ -L "$LINK" ] || [ ! -e "$LINK" ]; then ln -sfn "$BUNDLE" "$LINK"; fi
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$BUNDLE" 2>/dev/null || true
 
 echo "Kestrel $VERSION is installed in ~/Applications and on your Desktop. Sign in from Settings inside the app."

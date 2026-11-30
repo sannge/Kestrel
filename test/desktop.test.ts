@@ -3,11 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { App } from '../src/core/app.ts';
 import { startServer } from '../src/server/http.ts';
-import { showRunning, writeInstance } from '../src/server/instance.ts';
+import { isRunning, showRunning, writeInstance } from '../src/server/instance.ts';
 import { isProviderPage } from '../src/brains/accounts.ts';
 import { cleanEmbed } from '../src/config/dirs.ts';
 import { Memory } from '../src/memory/store.ts';
@@ -23,10 +24,13 @@ test('a second launch reopens the running window only with the launch key, and q
   t.after(async () => { app.close(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const port = Number(new URL(srv.url).port), forget = writeInstance(dir, { port, pid: process.pid, key: srv.launchKey });
   assert.equal(await showRunning(dir), true); assert.equal(shown, 1);
+  assert.equal(await isRunning(dir), true); assert.equal(shown, 1, 'a start at login only asks, it opens no window');
   writeInstance(dir, { port, pid: process.pid, key: 'wrong' });
   assert.equal(await showRunning(dir), false, 'a wrong key is refused'); assert.equal(shown, 1);
-  writeInstance(dir, { port: 1, pid: process.pid, key: srv.launchKey });
+  const closed = await new Promise<number>((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = (s.address() as net.AddressInfo).port; s.close(() => r(p)); }); });
+  writeInstance(dir, { port: closed, pid: process.pid, key: srv.launchKey });
   assert.equal(await showRunning(dir), false, 'a stale file means none is running');
+  assert.equal(fs.existsSync(nodePath.join(dir, 'instance.json')), false, 'a file nothing listens behind (a crash, its pid maybe reused) is cleared');
   forget(); assert.equal(fs.existsSync(nodePath.join(dir, 'instance.json')), false);
   await new Promise((r) => setTimeout(r, 600)); // a launch with no window ever connected still ends
   assert.ok(idle >= 1);

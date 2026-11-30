@@ -41,7 +41,7 @@ if (cmd === 'audit') {
 } else if (cmd === 'key' && (arg === 'anthropic' || arg === 'gemini')) {
   setSecret(`${arg}_api_key`, (await readHidden(`Paste your ${arg === 'gemini' ? 'Gemini' : 'Anthropic'} API key (hidden): `)).trim());
   console.log('Saved in your system keychain.');
-} else if (background ? isRunning(dataDir()) : await showRunning(dataDir())) { // one Kestrel at a time, so one writer for the audit log
+} else if (await (background ? isRunning : showRunning)(dataDir())) { // one Kestrel at a time, so one writer for the audit log
   console.log('Kestrel is already running: opened its window.');
 } else if (cmd === 'launch') {
   startDetached(dataDir(), process.argv[1]!, background ? ['--background'] : []);
@@ -79,5 +79,6 @@ if (cmd === 'audit') {
   console.log(`Kestrel is running at ${srv.url}  (brain: ${app.settings.brain}, notes: ${app.settings.notesDir})`);
   if (cmd === '--no-open') console.log(`Open this link to start: ${srv.openUrl}`);
   else if (!background) show();
-  process.on('SIGINT', quit); process.on('SIGTERM', quit);
+  // Closing the terminal (SIGHUP) quits cleanly too: commands run in their own process group, so the hangup no longer reaches them.
+  process.on('SIGINT', quit); process.on('SIGTERM', quit); process.on('SIGHUP', quit);
 }

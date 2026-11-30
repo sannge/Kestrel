@@ -88,5 +88,7 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
 /** A function whose body calls itself (`:(){ :|:& };:`): a fork bomb, the only use an assistant would have for one. */
 export function isForkBomb(cmd: string): boolean {
   const m = /(^|[\s;&|])([^\s(){};&|]+)\s*\(\s*\)\s*\{([^}]*)\}/.exec(cmd);
-  return !!m && (m[3] ?? '').includes(m[2] as string);
+  if (!m) return false;
+  const name = (m[2] as string).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // it calls itself as a command, not just a letter in its body (x(){ ls -x; })
+  return new RegExp(`(^|[\\s;&|(])${name}($|[\\s;&|)])`).test(m[3] ?? '');
 }

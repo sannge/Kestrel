@@ -13,15 +13,19 @@ const two = (n: number) => String(n).padStart(2, '0'), hhmm = (d: Date) => `${tw
 const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export class Memory {
-  readonly db: DatabaseSync;
+  db: DatabaseSync;
   readonly notes: string;
-  readonly embedder: Embedder;
-  constructor({ dbFile, notesDir, embedder = new HashEmbedder() }: { dbFile: string; notesDir: string; embedder?: Embedder }) {
+  embedder: Embedder;
+  readonly #dbFile: string;
+  readonly #onFallback?: (why: string) => void;
+  /** `onFallback` hears when the chosen model can't embed (say, offline on first run) and memory switches to basic search. */
+  constructor({ dbFile, notesDir, embedder = new HashEmbedder(), onFallback }: { dbFile: string; notesDir: string; embedder?: Embedder; onFallback?: (why: string) => void }) {
     fs.mkdirSync(notesDir, { recursive: true });
     fs.mkdirSync(nodePath.dirname(dbFile), { recursive: true });
-    this.notes = notesDir; this.embedder = embedder; this.db = openDb(dbFile, embedder);
+    this.notes = notesDir; this.embedder = embedder; this.#dbFile = dbFile; this.#onFallback = onFallback; this.db = openDb(dbFile, embedder);
   }
-  close(): void { this.db.close(); }
+  close(): void { this.#closed = true; this.db.close(); }
+  #closed = false;
 
   /** Brings the index up to date with the notes folder: only changed files are re-read. One sync runs at a time:
    *  a call during a sync waits for it and then runs once more (shared by every caller that came meanwhile), so a note
@@ -33,9 +37,22 @@ export class Memory {
   #running: Promise<{ indexed: number; removed: number }> | null = null;
   #queued: Promise<{ indexed: number; removed: number }> | null = null;
   #start(): Promise<{ indexed: number; removed: number }> {
-    const p = this.#syncOnce().finally(() => { if (this.#running === p) this.#running = null; });
+    const p = this.#syncOrFallBack().finally(() => { if (this.#running === p) this.#running = null; });
     return (this.#running = p);
   }
+  /** Every sync (startup, search_memory, remember, forget) gets the fall-back: the index switches to basic search
+   *  in place, so the chat, a running turn and its tools carry on with the same Memory. */
+  async #syncOrFallBack(): Promise<{ indexed: number; removed: number }> {
+    try { return await this.#syncOnce(); } catch (e) {
+      // Only a model that can't embed falls back; a missing folder or a database error is reported as it is.
+      if (this.#closed || this.embedder instanceof HashEmbedder || await this.#embeds()) throw e;
+      this.db.close(); this.embedder = new HashEmbedder(); this.db = openDb(this.#dbFile, this.embedder);
+      const out = await this.#syncOnce();
+      this.#onFallback?.((e as Error).message);
+      return out;
+    }
+  }
+  #embeds = () => this.embedder.embed(['ok']).then(() => true, () => false);
   async #syncOnce(): Promise<{ indexed: number; removed: number }> {
     const seen = new Set<string>();
     let indexed = 0, failed = 0;
@@ -50,7 +67,7 @@ export class Memory {
       if (row?.sha === sha) { this.db.prepare('update files set mtime = ? where path = ?').run(Math.floor(stat.mtimeMs), rel); continue; }
       try { await this.#index(rel, text, sha, Math.floor(stat.mtimeMs)); indexed++; } catch (e) {
         // One bad note doesn't stop the rest. But if the model itself can't embed, say so, so the caller can fall back.
-        if (!failed++ && !(await this.embedder.embed(['ok']).then(() => true, () => false))) throw e;
+        if (!failed++ && !(await this.#embeds())) throw e;
         console.error(`[kestrel] memory: skipped ${rel}: ${(e as Error).message}`);
       }
     }
@@ -89,8 +106,9 @@ export class Memory {
     const add = (ids: number[]) => ids.forEach((id, r) => ranks.set(id, (ranks.get(id) ?? 0) + 1 / (RRF_K + r + 1)));
     const match = terms.map((t) => `"${t}"`).join(' OR ');
     add((this.db.prepare('select rowid as id from chunks_fts where chunks_fts match ? order by bm25(chunks_fts, 1.0, 0.5) limit 50').all(match) as { id: number }[]).map((r) => r.id));
-    const [qv] = await this.embedder.embed([query]);
-    add((this.db.prepare('select rowid as id from chunks_vec where embedding match ? and k = 50 order by distance').all(vecBlob(qv!)) as { id: number }[]).map((r) => r.id));
+    // The model gone since the last sync (an endpoint that stopped answering): word search still answers.
+    const [qv] = await this.embedder.embed([query]).catch((e: Error) => { console.error('[kestrel] memory: meaning search skipped:', e.message); return []; });
+    if (qv) add((this.db.prepare('select rowid as id from chunks_vec where embedding match ? and k = 50 order by distance').all(vecBlob(qv)) as { id: number }[]).map((r) => r.id));
     const top = [...ranks].sort((a, b) => b[1] - a[1]).slice(0, k);
     const get = this.db.prepare('select path, heading, text, line from chunks where id = ?');
     return top.map(([id, score]) => ({ ...(get.get(id) as Omit<Hit, 'score'>), score }));

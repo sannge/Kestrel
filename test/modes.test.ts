@@ -87,7 +87,7 @@ test('in Auto, note and project overwrites run with a backup, other overwrites a
 });
 
 test('settings: an empty folder variable is ignored, and odd values in settings.json fall back to the defaults', () => {
-  assert.equal(dataDir({ XDG_DATA_HOME: '' }, 'linux', '/home/u'), '/home/u/.local/share/kestrel');
+  assert.equal(dataDir({ XDG_DATA_HOME: '' }, 'linux', '/home/u'), nodePath.join('/home/u', '.local', 'share', 'kestrel'), 'path.join gives \\ on Windows');
   assert.equal(dataDir({ APPDATA: '' }, 'win32', 'C:\\Users\\u'), nodePath.join('C:\\Users\\u', 'AppData', 'Roaming', 'Kestrel'));
   const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-settings-'));
   try {

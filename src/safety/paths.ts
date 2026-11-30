@@ -22,6 +22,8 @@ const SECRET = [
   /(^|\/)appdata\/(roaming\/microsoft\/(credentials|protect|crypto|systemcertificates)|local\/microsoft\/credentials)(\/|$)/,
   /\/(user data|profiles)\/.*\/(cookies|login data|logins\.json|key4\.db)$/, /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/,
   /(^|\/)\.mozilla\/.*\/(cookies\.sqlite|logins\.json|key4\.db|cert9\.db)$/,
+  // A process's environment, command line and memory hold Kestrel's own keys (and other programs'): /proc/self/environ, /proc/123/mem ...
+  /^\/proc\/[^/]+\/(task\/[^/]+\/)?(environ|cmdline|mem|maps|fd)(\/|$)/, /^\/proc\/(self|thread-self)(\/|$)/,
 ];
 /** Other apps' private data: reading it sets off macOS privacy prompts or reaches mail and messages. */
 const PRIVATE = [
@@ -30,7 +32,9 @@ const PRIVATE = [
 ];
 /** Writing here could make something run later on its own, or change how the system or this app behaves. */
 const NO_WRITE = [
-  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc|bash_aliases)$/, /(^|\/)\.git\/(config|hooks)(\/|$)/,
+  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc|bash_aliases)$/,
+  // Startup files of editors, multiplexers and REPLs that can run shell commands when they start.
+  /(^|\/)\.(vimrc|gvimrc|exrc|emacs|tmux\.conf|screenrc|psqlrc|sqliterc|irbrc|pryrc|rprofile|hgrc|condarc|lesskey)$/, /(^|\/)\.(emacs\.d|vim|oh-my-zsh|pip)(\/|$)/, /(^|\/)\.config\/(nvim|tmux|pip|zsh|lesskey)(\/|$)/, /(^|\/)\.git\/(config|hooks)(\/|$)/,
   /(^|\/)\.config\/(fish|autostart|autostart-scripts|systemd|environment\.d|git|plasma-workspace\/(env|shutdown))(\/|$)/,
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.(desktop|app|plist|lnk|url|scr)(\/|$)/,
   /(^|\/)library\/(launchagents|launchdaemons|startupitems|preferences|keychains|application support\/com\.apple)(\/|$)/,
@@ -49,6 +53,15 @@ const SECRET_ROOTS = [
   'appdata/roaming/microsoft', 'appdata/local/microsoft/credentials', 'appdata/local/packages', 'appdata/local/google/chrome', 'appdata/roaming/kestrel',
   'appdata/roaming/mozilla', 'jarvis/data',
 ];
+/** Startup files and settings folders under home: copying a whole folder over one of their parents could replace them. */
+const NO_WRITE_ROOTS = ['.zshrc', '.zshenv', '.zprofile', '.bashrc', '.bash_profile', '.profile', '.gitconfig', '.vimrc', '.ssh', '.claude', '.codex', '.config/autostart',
+  '.config/systemd', '.config/git', '.config/fish', '.config/nvim', '.config/kestrel', '.local/share/applications', '.local/share/systemd', 'library/launchagents',
+  'library/preferences', 'library/application support/kestrel', 'appdata/roaming/microsoft/windows/start menu', 'appdata/roaming/kestrel', 'documents/powershell', 'documents/windowspowershell'];
+/** Whether the folder `abs` is home or holds one of those places. */
+export function protectedBelow(abs: string, home: string): boolean {
+  const mine = [abs, realOf(abs)].map(fold), homes = [slash(home), realOf(slash(home))].map(fold);
+  return NO_WRITE_ROOTS.some((r) => homes.some((h) => mine.some((a) => `${h}/${r}`.startsWith(a + '/'))));
+}
 const SYSTEM = /^\/(system|usr|bin|sbin|etc|private\/(etc|var)|library|applications|var|opt|cores|boot|dev|proc|sys|lib|lib64|root|snap)(\/|$)/;
 
 /** An absolute, normalized, forward-slash path: "~" and relative paths resolve against home (or cwd). */

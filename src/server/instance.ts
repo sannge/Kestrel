@@ -36,17 +36,20 @@ export function takeLock(dir: string): (() => void) | null {
   return null;
 }
 
-/** Asks a running Kestrel to open its window. False when none is running (or the file is stale). */
-export async function showRunning(dir: string): Promise<boolean> {
+/** Asks a running Kestrel to open its window; with show false, only whether one answers (a start at login when one already is).
+ *  The pid alone can't tell: after a crash another program may have that pid. A file nothing listens behind is left from a
+ *  crash, so it goes, and the old lock it named is then stale too. */
+export async function showRunning(dir: string, show = true): Promise<boolean> {
+  let inst: Instance; try { inst = JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance; } catch { return false; }
   try {
-    const { port, key } = JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance;
-    const r = await fetch(`http://127.0.0.1:${port}/api/show`, { method: 'POST', headers: { 'x-kestrel-launch': key }, signal: AbortSignal.timeout(2000) });
+    const r = await fetch(`http://127.0.0.1:${inst.port}/api/show`, { method: 'POST', headers: { 'x-kestrel-launch': inst.key, ...(show ? {} : { 'x-kestrel-ping': '1' }) }, signal: AbortSignal.timeout(2000) });
     return r.ok;
-  } catch { return false; }
+  } catch (e) {
+    if ((e as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED') writeInstance(dir, inst)(); // removes it if it still names that pid
+    return false;
+  }
 }
-
-/** Whether a Kestrel is running, without asking it for a window (a start at login when one already is). */
-export function isRunning(dir: string): boolean { try { process.kill((JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance).pid, 0); return true; } catch { return false; } }
+export const isRunning = (dir: string) => showRunning(dir, false);
 
 /** Starts Kestrel in the background with no console window, logging to kestrel.log, and returns at once.
  *  It runs from the home folder, so neither it nor the browser it opens holds the app folder open during an update. */

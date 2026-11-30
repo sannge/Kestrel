@@ -5,8 +5,15 @@ import { settings } from './settings.js';
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+// The page token comes once, in the open link's #fragment (never sent to a server), and lasts this tab's reloads.
+const token = (() => {
+  const t = new URLSearchParams(location.hash.slice(1)).get('token');
+  if (t) { sessionStorage.setItem('kestrel-token', t); history.replaceState(null, '', '/'); }
+  return t ?? sessionStorage.getItem('kestrel-token') ?? '';
+})();
 const api = async (path, body) => {
-  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const headers = { 'x-kestrel-token': token };
+  const r = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Kestrel answered ${r.status}`);
   return j;
@@ -16,7 +23,7 @@ const announce = (text) => { $('#sr').textContent = ''; requestAnimationFrame(()
 const toast = (text) => { const t = el('button', 'toast', text); t.title = 'Dismiss'; t.onclick = () => t.remove(); $('#toasts').append(t); setTimeout(() => t.matches(':hover, :focus') || t.remove(), 8000); };
 const log = $('#log'), input = $('#input'), hello = $('#hello');
 const openSettings = () => $('#open-settings').click();
-let state = null, bot = null, botText = '', frame = 0, heard = null, restored = false;
+let state = null, bot = null, botText = '', frame = 0, heard = null, restored = false, missed = null;
 const steps = new Map();
 
 const scroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight; };
@@ -62,6 +69,7 @@ function stepDone(e) {
 }
 const settle = (card, text) => { card.classList.add('done'); card.append(el('div', 'muted small', text)); };
 function approval({ id, key, tool, args, reason }) {
+  if (document.getElementById(`ask-${id}`)) return;
   endBot();
   const card = Object.assign(el('div', 'ask'), { id: `ask-${id}` }), row = el('div', 'row'), yes = el('button', 'primary', 'Allow once'), no = el('button', 'ghost', 'Don’t allow');
   card.append(el('h2', '', reason || `Kestrel wants to use ${tool}`), el('div', 'muted small', tool), el('pre', '', JSON.stringify(args, null, 2)), row);
@@ -80,13 +88,15 @@ function shield(t = state?.taint) {
   if (t?.private.length) box.append(el('span', 'pill warn', 'Your data is in this chat: sending anything out asks first'));
   if (!t?.private.length && !t?.untrusted.length) box.append(el('span', 'pill ok', 'Clean chat: safe steps run straight away'));
 }
-function busy(on) {
+/** `pending`: approvals the server still waits on (a voice tool's runs with no turn), which stay open. */
+function busy(on, pending = []) {
   if (state) state.running = on;
   $('#send').classList.toggle('hidden', on); $('#stop').classList.toggle('hidden', !on);
-  if (!on) { endBot(); for (const c of log.querySelectorAll('.ask:not(.done)')) settle(c, 'Expired: the task ended before an answer.'); }
+  if (!on) { endBot(); for (const c of log.querySelectorAll('.ask:not(.done)')) if (!pending.some((r) => c.id === `ask-${r.id}`)) settle(c, 'Expired: the task ended before an answer.'); }
 }
 
 function onEvent(e) {
+  if (missed) return void missed.push(e); // connecting: these come after the chat so far (see drain)
   if (e.type === 'text') addText(e.text);
   else if (e.type === 'tool') { endBot(); step(e); }
   else if (e.type === 'tool-result') stepDone(e);
@@ -103,18 +113,21 @@ function onEvent(e) {
 
 /** After a restart (or a reload), the chat so far comes back as it was. */
 async function restore() {
-  restored = true; if (log.querySelector('.msg, .ask')) return;
-  const lines = await api('/api/history').catch(() => []);
+  restored = true; if (log.querySelector('.msg, .ask')) return false;
+  const lines = await api('/api/history').catch(() => null); if (!lines) return false;
   lines.forEach((l, k) => { if (l.who === 'user') say('user', l.text); else { botBubble(); botText = l.text; if (state?.running && k === lines.length - 1) render(); else endBot(true); } }); // a reply still going stays open
-  log.scrollTop = log.scrollHeight;
+  log.scrollTop = log.scrollHeight; return true;
 }
+/** Events that came while connecting, after the chat so far; text streamed meanwhile is in that history already. */
+function drain(shown) { const m = missed ?? []; missed = null; for (const e of m) if (!shown || e.type !== 'text') onEvent(e); }
 async function refresh() {
   state = await api('/api/state');
-  if (!restored) await restore();
+  const shown = !restored && await restore();
   $('#brain-label').textContent = state.brains.find((b) => b.id === state.brain)?.label ?? '';
   $('#mode-badge').hidden = state.settings.mode !== 'allow'; // never asking should never be invisible
-  shield(); busy(state.running);
-  for (const r of state.approvals) if (!document.getElementById(`ask-${r.id}`)) approval(r); // a reload keeps what waits for you
+  shield(); busy(state.running, state.approvals);
+  for (const r of state.approvals) approval(r); // a reload keeps what waits for you
+  drain(shown); // after the snapshot above, so a newer turn or approval wins
   $('#audit').textContent = state.audit.ok ? `Audit log: ${state.audit.lines} entries, unbroken` : `Audit log was changed at entry ${state.audit.brokenAt}`;
   $('#audit').classList.toggle('bad', !state.audit.ok);
   $('#k-anthropic').textContent = state.keys.anthropic ? 'saved' : ''; $('#k-gemini').textContent = state.keys.gemini ? 'saved' : '';
@@ -134,7 +147,7 @@ input.onkeydown = (ev) => {
   if (ev.key === 'Escape' && state?.running) stop();
 };
 input.oninput = () => { input.style.height = ''; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-const stop = () => api('/api/stop', {}).then(() => { say('status', 'Stopped.'); input.focus(); }, (e) => sayError(e.message));
+const stop = () => { if (voice.on) voice.stop(); return api('/api/stop', {}).then(() => { say('status', 'Stopped.'); input.focus(); }, (e) => sayError(e.message)); }; // Stop also ends voice mode's tools on the server
 $('#stop').onclick = stop;
 $('#new').onclick = async () => {
   if (log.querySelector('.msg, .ask') && !confirm('Start a new chat? This one will be cleared.')) return;
@@ -197,12 +210,12 @@ const voice = new Voice({
 // The chosen brain listening through this computer, or Gemini Live when that's picked (or there's no helper).
 vbtn.onclick = () => (state?.localTalk && state.settings.talk !== 'live' ? api('/api/talk', {}).catch((e) => sayError(e.message)) : voice.on ? voice.stop() : voice.start().catch((e) => { voice.stop(); sayError(e.message); }));
 
-const events = new EventSource('/api/events');
+const events = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
 events.onmessage = (m) => onEvent(JSON.parse(m.data));
 let opened = false;
 events.onopen = () => { // first open and every reconnect: catch up on what was missed, text streamed in the gap included
   if (opened) { log.replaceChildren(hello); bot = null; botText = ''; heard = null; restored = false; }
-  opened = true; refresh().catch((e) => sayError(e.message));
+  opened = true; missed = []; refresh().catch((e) => { drain(false); sayError(e.message); });
 };
 // A restarted Kestrel answers 403 to this window's old session, and EventSource then gives up for good (readyState 2).
 events.onerror = () => { if (events.readyState === 2) { endBot(); sayError('Lost Kestrel. Reopen it from its icon.'); } };

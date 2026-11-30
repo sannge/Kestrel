@@ -90,3 +90,21 @@ test('an embeddings server whose vectors are the wrong size or count is refused 
   reply = { data: [{ index: 0, embedding: [1, 2, 3, 4] }] };
   assert.equal((await e.embed(['a']))[0]!.length, 4);
 });
+
+test('a model that stops embedding falls back to basic search on every sync path, and searches still answer by words', async () => {
+  const dir = tmp(), notes = nodePath.join(dir, 'Notes'), said: string[] = [];
+  let up = true; const hash = new HashEmbedder(32);
+  const flaky: Embedder = { id: 'flaky-32', dim: 32, embed: async (t) => { if (!up) throw new Error('offline'); return hash.embed(t); } };
+  const err = console.error; console.error = () => {};
+  try {
+    const m = new Memory({ dbFile: nodePath.join(dir, 'm.db'), notesDir: notes, embedder: flaky, onFallback: (why) => said.push(why) });
+    fs.mkdirSync(notes, { recursive: true }); fs.writeFileSync(nodePath.join(notes, 'car.md'), 'The Civic needs an oil change.');
+    await m.sync();
+    up = false; // the endpoint stops answering: a search with nothing new to index still finds by words
+    assert.equal((await m.search('oil change'))[0]?.path, 'car.md');
+    const rel = await m.remember('The spare key is under the blue pot'); // the remember tool's own sync, not the app's
+    assert.ok(m.embedder instanceof HashEmbedder, 'switched to basic search in place'); assert.deepEqual(said, ['offline']);
+    assert.equal((await m.search('spare key'))[0]?.path, rel);
+    m.close();
+  } finally { console.error = err; fs.rmSync(dir, { recursive: true, force: true }); }
+});

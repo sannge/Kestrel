@@ -48,7 +48,8 @@ export class App {
     if (this.#saved) { this.history = this.#saved.history; this.session.taint.restore(this.#saved.taint); }
   }
   #openMemory(embedder = makeEmbedder(this.settings.embed, nodePath.join(this.dir, 'models'), getSecret('embed_api_key') ?? undefined)): Memory {
-    return new Memory({ dbFile: nodePath.join(this.dir, 'memory.db'), notesDir: this.settings.notesDir, embedder });
+    const onFallback = (why: string) => this.emit({ type: 'status', text: `The embedding model couldn't load (${why.slice(0, 120)}), so memory is using basic search for now.` });
+    return new Memory({ dbFile: nodePath.join(this.dir, 'memory.db'), notesDir: this.settings.notesDir, embedder, onFallback });
   }
   /** After the notes folder or embedding model changes: reopen memory (re-indexing if the model differs) in a new chat. */
   reloadMemory(fallback = false): void {
@@ -56,21 +57,8 @@ export class App {
     this.memory = this.#openMemory(fallback ? new HashEmbedder() : undefined);
     this.reset();
   }
-  /** Indexes the notes; if the chosen model can't load (say, offline on first run), falls back to basic search and says so. */
-  syncMemory(): Promise<void> { // one sync at a time: startup, searches and saves share it
-    return (this.#sync ??= this.#syncOnce().finally(() => (this.#sync = null)));
-  }
-  #sync: Promise<void> | null = null;
-  async #syncOnce(): Promise<void> {
-    try { await this.memory.sync(); } catch (e) {
-      // Only a model that can't embed falls back; a missing folder or a database error is reported as it is.
-      if (this.memory.embedder instanceof HashEmbedder || await this.memory.embedder.embed(['ok']).then(() => true, () => false)) throw e;
-      const old = this.memory; // swap in place: the chat and a running turn carry on
-      this.memory = this.session.memory = this.#openMemory(new HashEmbedder()); old.close();
-      await this.memory.sync();
-      this.emit({ type: 'status', text: `The embedding model couldn't load (${(e as Error).message.slice(0, 120)}), so memory is using basic search for now.` });
-    }
-  }
+  /** Indexes the notes; if the chosen model can't load, memory itself falls back to basic search and says so (onFallback). */
+  async syncMemory(): Promise<void> { await this.memory.sync(); }
   #newSession(): Session {
     // The notes' _raw folder is source material, kept as it came: always read-only, whatever Settings say.
     const s = new Session({ home: this.home, mode: () => this.settings.mode, backups: nodePath.join(this.dir, 'backups'), memory: this.memory, audit: this.audit, jobs: this.jobs, screen: this.screen, readOnly: [...this.settings.readOnly, nodePath.join(this.settings.notesDir, '_raw')], tools: [...TOOLS, ...(this.screen.installed ? SCREEN_TOOLS : []), ...this.servers.tools] });
@@ -105,7 +93,11 @@ export class App {
   setBrain(id: Settings['brain']) { this.settings.brain = id; saveSettings(this.settings, this.dir); }
 
   /** Checks for due reminders and tasks every 20 seconds while Kestrel runs (and once at start, for any it missed). */
-  startJobs(everyMs = 20_000): void { this.tick(); this.#timer = setInterval(() => this.tick(), everyMs); this.#timer.unref(); }
+  startJobs(everyMs = 20_000): void {
+    // A tick that throws (jobs.json can't be saved: disk full, a locked file) is logged; from a timer it would end Kestrel.
+    const tick = () => { try { this.tick(); } catch (e) { console.error('[kestrel] reminders:', (e as Error).message); } };
+    tick(); this.#timer = setInterval(tick, everyMs); this.#timer.unref();
+  }
   tick(now = new Date()): void {
     for (const { job, late } of this.jobs.due(now)) {
       if (job.kind === 'remind') { const text = `Reminder${late ? ' (missed while Kestrel was closed)' : ''}: ${job.text}`; this.emit({ type: 'status', text }); this.notice(text); }
@@ -150,7 +142,10 @@ export class App {
   /** Connects the user's tool servers (mcp.json). Their tools join this chat once no message is running. */
   async startServers(): Promise<void> {
     await this.servers.start();
-    if (!this.#turn) for (const t of this.servers.tools) this.session.tools.set(t.name, t);
+    if (!this.#turn) { // tools of a server taken out of mcp.json (or disabled) leave too: only servers' names hold __
+      for (const n of [...this.session.tools.keys()]) if (n.includes('__')) this.session.tools.delete(n);
+      for (const t of this.servers.tools) this.session.tools.set(t.name, t);
+    }
     const bad = this.servers.status.filter((s) => !s.ok);
     if (bad.length) this.emit({ type: 'status', text: `Tool server ${bad.map((s) => `${s.name}: ${s.error}`).join('; ')}` });
   }

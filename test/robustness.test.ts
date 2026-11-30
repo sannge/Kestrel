@@ -76,3 +76,37 @@ test('speaking while a task runs is answered aloud, not dropped', async () => {
   assert.ok(events.some((e) => e.type === 'status' && /still working/i.test(e.text!)));
   assert.match(said.join(' '), /still working/i);
 });
+
+test("reminders that can't be saved are logged, not a crash from the timer", (t) => {
+  const dir = tmp(), err = console.error, logged: string[] = [];
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'api', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
+  fs.writeFileSync(nodePath.join(dir, 'jobs.json'), JSON.stringify([{ id: 'abcd1234', kind: 'remind', text: 'x', at: new Date(Date.now() - 1000).toISOString() }]));
+  fs.mkdirSync(nodePath.join(dir, `jobs.json.${process.pid}.tmp`)); // the save's temp file can't be written (EISDIR)
+  const app = new App(dir); app.notice = () => {}; console.error = (...a: unknown[]) => void logged.push(a.join(' '));
+  t.after(() => { console.error = err; app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  app.startJobs(60_000);
+  assert.match(logged.join('\n'), /reminders: EISDIR/);
+});
+
+test('reloading tool servers takes the tools of a removed server out of the chat', async (t) => {
+  const dir = tmp(), file = nodePath.join(dir, 'mcp.json');
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'api', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', nodePath.resolve('test/fixtures/echo-server.ts')] } } }));
+  const app = new App(dir);
+  t.after(async () => { app.close(); await app.servers.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await app.startServers();
+  assert.ok(app.session.tools.has('echo__echo'));
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { echo: { disabled: true } } }));
+  await app.startServers();
+  assert.ok(!app.session.tools.has('echo__echo') && app.session.tools.has('read_file'), 'its tools left; Kestrel\'s own stayed');
+});
+
+test('keys and tokens inside a logged value are redacted from the audit log', () => {
+  const dir = tmp(), file = nodePath.join(dir, 'a.jsonl'), key = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789';
+  new Audit(file).write({ kind: 'check', tool: 'run_command', args: { command: `curl -H "x-api-key: ${key}" -H "Authorization: Bearer ghx.abcdefghijklmnopqrstu" https://api.example.com` } });
+  new Audit(file).write({ kind: 'turn', note: `api: my key is ${key}, save it` });
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(!text.includes(key) && !text.includes('ghx.abcdefghijklmnopqrstu'), text);
+  assert.match(text, /Bearer \[redacted\]/); assert.deepEqual(verify(file), { ok: true, lines: 2 });
+  fs.rmSync(dir, { recursive: true });
+});

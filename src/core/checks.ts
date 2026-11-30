@@ -21,8 +21,11 @@ export interface CheckResult { id: CheckId; ok: boolean | null; text: string }
 export function bridgeServer(bridge: McpBridge): http.Server {
   return http.createServer((req, res) => {
     const parts: Buffer[] = []; let n = 0;
-    req.on('data', (c: Buffer) => { parts.push(c); if ((n += c.length) > 1_000_000) { res.writeHead(413).end(); req.destroy(); } });
+    // Too big: answer 413 and read the rest away, closing after. Destroying the socket mid-body can reach the client as a
+    // reset before it sees the 413 (and break a kept-alive connection it reuses).
+    req.on('data', (c: Buffer) => { if (res.headersSent) return; parts.push(c); if ((n += c.length) > 1_000_000) { parts.length = 0; res.writeHead(413, { connection: 'close' }).end(); req.resume(); } });
     req.on('end', () => {
+      if (res.headersSent) return;
       let msg: unknown;
       try { const b = Buffer.concat(parts).toString('utf8'); msg = b ? JSON.parse(b) : undefined; } catch { return void res.writeHead(400).end(); }
       void bridge.handle(req, res, msg).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });

@@ -96,7 +96,7 @@ form.mode.onchange = modeNote;
     embedShown(); servers(s); $('#settings-err').textContent = ''; dlg.showModal();
     const all = await api('/api/accounts', {}).catch(() => null);
     if (all) { for (const [id, r] of rows) pill(r, all[id]); $('#k-gemini').textContent = all.gemini.connected ? 'saved' : ''; }
-    screen(await fetch('/api/screen').then((x) => x.json()).catch(() => null));
+    screen(await api('/api/screen').catch(() => null));
   };
   // Save runs the saves first and closes only when they worked, so a failure keeps what was typed on screen.
   $('#settings-save').onclick = async () => {

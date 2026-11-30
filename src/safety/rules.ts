@@ -2,9 +2,10 @@
 import fs from 'node:fs';
 import nodePath from 'node:path';
 import { ask, block, review, safe, worst, type Verdict } from './verdict.ts';
-import { checkWrite, inHome, repoRoot, isUnc, inReadOnly, isBroad, isNoWritePath, READ_ONLY_REASON, realOf, resolvePath, slash } from './paths.ts';
+import { checkRead, checkWrite, inHome, repoRoot, isUnc, inReadOnly, isBroad, isNoWritePath, protectedBelow, READ_ONLY_REASON, realOf, resolvePath, slash } from './paths.ts';
 import type { Part, Word } from './lexer.ts';
 import { classifyCommand, readPath, type Ctx } from './command.ts';
+import { fetchWrites } from './fetch.ts';
 import * as P from './programs.ts';
 
 export const progName = (v: string): string => slash(v).split('/').pop()!.toLowerCase().replace(/\.(exe|com|bat|cmd|ps1)$/, '');
@@ -18,19 +19,22 @@ const has = (args: Word[], re: RegExp): boolean => args.some((a) => re.test(a.v)
 const lower = (args: Word[]) => args.map((a) => a.v.toLowerCase());
 
 export function isRecursive(name: string, args: Word[]): boolean {
-  return P.ALWAYS_RECURSIVE.has(name) || has(args, /^(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|\/s)$/);
+  return P.ALWAYS_RECURSIVE.has(name) || has(args, /^(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|\/s)$/) || name === 'cp' && has(args, /^(-[a-zA-Z]*a[a-zA-Z]*|--archive)$/)
+    || /^(xcopy|robocopy)$/.test(name) && has(args, /^\/(e|mir)$/i);
 }
 
 /** Which arguments name files the program reads; `null` when none do (echo, which ...). */
 export function pathArgs(name: string, args: Word[], win: boolean): Word[] | null {
   if ((P.READS_ARGS_NOT.has(name) && !(win && name === 'type')) || name === 'git' || P.SUB_LOOK[name] || P.VERSIONED.has(name) && args.every((a) => /^(-v|-V|--version|version)$/.test(a.v))) return null;
-  const pos = [...positionals(args, win), ...args.filter((a) => /^--?[\w-]+=./.test(a.v)).map((a) => ({ ...a, v: a.v.slice(a.v.indexOf('=') + 1) })),
+  const named = positionals(args, win), dest = COPIES.has(name) && !dirArgs(name, args).length && named.length > 1; // a copy's destination is written, not read
+  const pos = [...(dest ? named.slice(0, -1) : named), ...args.filter((a) => /^--?[\w-]+=./.test(a.v)).map((a) => ({ ...a, v: a.v.slice(a.v.indexOf('=') + 1) })),
     ...args.flatMap((a) => { const m = /^(?:-\w*|[^@=]*=)@(.+)$/.exec(a.v); return m ? [{ ...a, v: m[1]!.replace(/;\w+=.*$/, '') }] : []; })]; // -d@file, -Fx=@file
   if (name === 'find') { const i = args.findIndex((a) => /^[-(!]/.test(a.v)); return (i < 0 ? args : args.slice(0, i)); }
-  const patternFirst = ['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq'].includes(name) && !has(args, /^(-e|-f|--regexp|--file)/);
+  const patternFirst = ['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq', 'findstr'].includes(name) && !has(args, /^(-e|-f|--regexp|--file)/);
   return patternFirst ? pos.slice(1) : pos;
 }
 
+const COPIES = new Set(['cp', 'copy', 'xcopy', 'robocopy', 'ditto', 'rsync', 'scp', 'ln', 'install', 'mv', 'move']);
 /** Targets a command changes: each must stay out of protected and read-only places. */
 function targets(ws: Word[], ctx: Ctx, recursive: boolean): Verdict[] {
   return ws.map((w) => {
@@ -43,6 +47,8 @@ function targets(ws: Word[], ctx: Ctx, recursive: boolean): Verdict[] {
     if (recursive && nodePath.posix.dirname(a) === home) return block(`${w.v} is one of your main folders; I never change it all at once.`);
     if (isNoWritePath(abs, ctx.home)) return block(`${w.v} is protected (keys, settings, startup files or the system).`);
     if (recursive && !inHome(abs, ctx.home)) return block(`That changes everything in ${w.v}, outside your home folder.`);
+    // Straight into home, or into a repository's own .git folder, where git keeps the settings that can run programs.
+    if (a === home || /(^|\/)\.git(\/|$)/.test(a)) return ask(`That changes ${w.v} directly.`);
     // Changing a file that isn't there yet, or one in a project folder git can restore, is the middle tier.
     return (!fs.existsSync(abs) || repoRoot(nodePath.posix.dirname(abs)) ? review : ask)(`That changes ${w.v}.`);
   });
@@ -67,7 +73,7 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
   if (P.SHELLS.has(name)) {
     let i = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a.v));
     if (i >= 0 && args[i + 1]?.v === '--') i++;
-    if (i >= 0 && args[i + 1]) return worst(review(`That runs a new ${name} shell.`), classifyCommand(args[i + 1]!.v, ctx.home, { ...ctx.opts, cwd: ctx.cwd ?? undefined, win }, ctx.depth + 1));
+    if (i >= 0 && args[i + 1]) return worst(review(`That runs a new ${name} shell.`), nested(args[i + 1]!.v, ctx, win));
     return part.pipeIn ? block(`That pipes text straight into ${name}, running code nobody has read.`) : review(`That runs a ${name} script.`);
   }
   if (P.WIN_SHELLS.has(name)) {
@@ -77,16 +83,21 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
     if (low.some((a) => a === '-ec' || a === '/ec' || opt(a, 'encodedcommand'))) return block('That runs hidden (encoded) PowerShell.');
     if (/\b(iex|invoke-expression|downloadstring|downloadfile|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)\b|-verb\s+runas/.test(line)) return block('That downloads and runs code.');
     if (part.pipeIn) return block(`That pipes text straight into ${name}, running code nobody has read.`);
-    const c = low.findIndex((a) => (cmd ? /^[-/][ck]$/.test(a) : opt(a, 'command')));
+    // cmd takes /c, /k or /r with the command joined straight on (cmd /c"rd /s /q x").
+    const c = low.findIndex((a) => (cmd ? /^[-/][ckr]/.test(a) : opt(a, 'command')));
     if (!cmd && c < 0 && !low.some((a) => opt(a, 'file'))) return ask(`That runs ${name} without -File or -Command, so I can't tell what it runs.`);
-    if (c >= 0 && args[c + 1]) return worst(review(`That runs ${name}.`), classifyCommand(args.slice(c + 1).map((a) => a.v).join(' '), ctx.home, { ...ctx.opts, cwd: ctx.cwd ?? undefined, win: name === 'cmd' || win }, ctx.depth + 1));
+    const inner = c < 0 ? [] : [...(cmd && args[c]!.v.length > 2 ? [args[c]!.v.slice(2)] : []), ...args.slice(c + 1).map((a) => a.v)];
+    if (inner.length) return worst(review(`That runs ${name}.`), nested(inner.join(' '), ctx, name === 'cmd' || win));
     return review(`That runs ${name}.`);
   }
   if (P.INTERPRETERS.has(name)) {
     if (part.pipeIn && !['awk', 'gawk'].includes(name)) return block(`That pipes text straight into ${name}, running code nobody has read.`);
     if (P.VERSIONED.has(name) && args.length && args.every((a) => /^(-v|-V|--version)$/.test(a.v))) return safe();
+    if ((name === 'perl' || name === 'ruby') && has(args, /^-[a-zA-Z]*i/)) return worst(review(`That edits files in place with ${name}.`), ...targets(pos, ctx, false));
     return review(`That runs ${name} code.`);
   }
+  if (name === 'iex' || name === 'invoke-expression') return (part.pipeIn ? block : ask)('That runs text as PowerShell code.');
+  if (P.SETTERS.has(name)) return worst(...args.map((a) => (P.HIJACK.test(a.v) ? ask(`That sets ${a.v.split('=')[0]}, which can change what later commands run.`) : safe())));
   switch (name) {
     case 'reg': return /^(delete|add|import|restore|load|unload|copy|save|export)$/.test(low[0] ?? '') ? block('That changes the Windows registry.') : review('That reads the Windows registry.');
     case 'schtasks': return has(args, /^\/(create|change|run|delete)$/i) ? block('That changes scheduled tasks.') : review('That lists scheduled tasks.');
@@ -98,7 +109,7 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
     case 'chmod': case 'chown': case 'chgrp': case 'icacls': case 'takeown': case 'attrib':
       return worst(ask(`That changes who can use ${pos.at(-1)?.v ?? 'a file'}.`), ...targets(name === 'chmod' || name === 'chown' || name === 'chgrp' ? pos.slice(1) : pos, ctx, has(args, /^(-R|--recursive|\/t|\/s)$/i)));
     case 'mv': case 'move': case 'ren': case 'rename': case 'move-item':
-      return worst(review('That moves or renames files.'), ...targets([...pos, ...dirArgs(name, args)], ctx, false), ...pos.slice(0, -1).map((w) => {
+      return worst(review('That moves or renames files.'), ...targets([...pos, ...landing(name, pos, args, ctx)], ctx, false), ...pos.slice(0, -1).map((w) => {
         const abs = resolvePath(w.v, ctx.home, ctx.cwd ?? ctx.home), h = slash(ctx.home).toLowerCase(), a = abs.toLowerCase();
         return isBroad(abs, ctx.home) || h === a || h.startsWith(a + '/') || (nodePath.posix.dirname(a) === h && isDir(abs)) ? block(`That moves ${w.v}, one of your main folders.`) : safe();
       }));
@@ -108,8 +119,9 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
       if (extract && reachesReadOnly(ctx, ctx.cwd)) return block(READ_ONLY_REASON);
       // scp, rsync and any host:path send files to (or fetch them from) another computer.
       const remote = name === 'scp' || name === 'rsync' || pos.some((a) => /^([^\s/@]+@)?[a-z0-9][\w.-]+:/i.test(a.v));
-      return worst(review(`That ${name === 'tar' || name === 'zip' ? 'packs or unpacks' : 'copies'} files.`), remote ? ask(`That copies files to or from another computer with ${name}.`) : safe(),
-        extract ? ask('That unpacks an archive, which can write files anywhere it names.') : safe(), ...targets([...dest, ...dirArgs(name, args)], ctx, false));
+      return worst(review(`That ${name === 'tar' || name === 'zip' ? 'packs or unpacks' : name === 'ln' ? 'links' : 'copies'} files.`), remote ? ask(`That copies files to or from another computer with ${name}.`) : safe(),
+        extract ? ask('That unpacks an archive, which can write files anywhere it names.') : safe(), ...targets(dest.length ? landing(name, pos, args, ctx) : dirArgs(name, args), ctx, false),
+        ...(name === 'ln' ? linkSources(pos, args, ctx) : []), dest.length ? intoTree(name, pos, args, ctx) : safe());
     }
     case 'mkdir': case 'md': return worst(...pos.map((w) => {
       if (w.vars || w.subst) return review("That makes a folder whose name I can't see yet.");
@@ -120,10 +132,11 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
       return v.level === 'safe' ? safe() : review(`Make the folder ${w.v}?`);
     }));
     case 'touch': case 'tee': case 'truncate': case 'new-item': case 'set-content': case 'out-file':
+      if (name === 'new-item' && has(args, /^(symboliclink|junction|hardlink)$/i)) return ask('That makes a link, which can open a protected folder under another name.');
       return worst(review(`That writes to ${pos[0]?.v ?? 'a file'}.`), ...targets(pos, ctx, false));
     case 'cd': case 'pushd': case 'chdir': case 'set-location': case 'popd': {
       const t = pos[0];
-      if (part.pipeIn || part.pipeOut) { ctx.cwd = null; return safe(); } // a pipeline stage may run in its own shell
+      if (part.pipeIn || part.pipeOut || has(args, /^(-|[+-]\d+)$/)) { ctx.cwd = null; return safe(); } // a pipeline stage may run in its own shell; cd - and pushd +1 go back
       if (!t) { ctx.cwd = name === 'popd' ? null : resolvePath('~', ctx.home); return safe(); }
       if (t.vars || t.subst) { ctx.cwd = null; return safe(); }
       if (ctx.cwd === null && !/^([/~]|[a-z]:[\\/])/i.test(t.v)) return safe();
@@ -131,7 +144,9 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
       ctx.cwd = ctx.opts.exists && !ctx.opts.exists(abs) ? null : abs; // a failed cd leaves the shell somewhere I can't tell
       return readPath({ ...t, v: abs }, ctx, false);
     }
-    case 'eval': case 'source': case '.': case 'exec': return review(`${name} runs text as commands.`);
+    // eval runs its text in this shell: checked like bash -c, and a cd inside it moves the shell somewhere I don't follow.
+    case 'eval': { const v = args.length ? nested(args.map((a) => a.v).join(' '), ctx, win) : safe(); ctx.cwd = null; return worst(review('eval runs text as commands.'), v); }
+    case 'source': case '.': case 'exec': return review(`${name} runs text as commands.`);
     case 'open': case 'xdg-open': case 'explorer': case 'invoke-item': case 'ii': return review('That opens an app or file.');
     case 'sed': return has(args, /^-n$/) && !has(args, P.CHANGING_FLAGS.sed!) && SED_PRINT.test(pos[0]?.v ?? '') ? safe() : (has(args, /^(-i.*|--in-place(=.*)?)$/) ? ask : review)('That sed command edits or runs something.');
     case 'uniq': case 'xxd': if (pos.length > 1) return ask(`${name} with two files writes the second.`); break;
@@ -143,7 +158,10 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
   }
   if (P.DELETERS.has(name)) return worst(ask(`That deletes ${pos.map((w) => w.v).join(', ') || 'files'}.`), ...targets(pos, ctx, isRecursive(name, args) || name === 'rd' && has(args, /^\/s$/i)));
   // A plain download is the middle tier; sending data, logging in elsewhere or opening a raw connection asks.
-  if (P.NETWORK.has(name)) return (P.FETCHERS.has(name) && !has(args, P.UPLOAD) && !has(args, P.PS_UPLOAD) ? review : ask)(`That connects to the network with ${name}.`);
+  if (P.NETWORK.has(name)) {
+    const { files, unsure } = fetchWrites(name, args);
+    return worst((P.FETCHERS.has(name) && !has(args, P.UPLOAD) && !has(args, P.PS_UPLOAD) ? review : ask)(`That connects to the network with ${name}.`), ...unsure, ...targets(files, ctx, false));
+  }
   if (P.SUB_LOOK[name]) { const sub = pos[0]?.v.toLowerCase(); return sub && P.SUB_LOOK[name].has(sub) ? safe() : review(`That ${name} command changes something.`); }
   if (P.VERSIONED.has(name) && args.length && args.every((a) => /^(-v|-V|--version|version)$/.test(a.v))) return safe();
   if (P.LOOK.has(name)) {
@@ -152,6 +170,35 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
   }
   if (P.BUILDERS.has(name)) return review(`That builds or runs the project with ${name}.`);
   return ask(`${name} isn't a program I know.`);
+}
+
+/** A command line inside this one (bash -c, cmd /c, eval), checked from the same folder, or from an unknown one. */
+const nested = (line: string, ctx: Ctx, win: boolean): Verdict => classifyCommand(line, ctx.home, { ...ctx.opts, cwd: ctx.cwd, win }, ctx.depth + 1);
+
+/** Where a copy, move or link lands: the destination, or each source's own name inside it when the destination is a folder. */
+function landing(name: string, pos: Word[], args: Word[], ctx: Ctx): Word[] {
+  const t = dirArgs(name, args), one = name === 'ln' && pos.length === 1 && !t.length;
+  const dirs = t.length ? t : one ? [{ ...pos[0]!, v: '.', vars: false, subst: false, glob: false }] : pos.slice(-1), srcs = t.length || one ? pos : pos.slice(0, -1);
+  return dirs.flatMap((d) => {
+    const real = !d.vars && !d.subst && isDir(resolvePath(d.v, ctx.home, ctx.cwd ?? ctx.home)), into = t.length || one || real || /[\\/]$/.test(d.v);
+    const made = into ? srcs.map((s) => ({ ...d, v: nodePath.posix.join(slash(d.v), nodePath.posix.basename(slash(s.v))), vars: d.vars || s.vars || s.glob, subst: d.subst || s.subst })) : [];
+    return real && made.length ? made : [d, ...made]; // an existing folder isn't itself changed, only what lands in it
+  });
+}
+/** A copy that pours a folder's contents into one that holds startup files or settings asks, since I can't see the names it brings. */
+function intoTree(name: string, pos: Word[], args: Word[], ctx: Ctx): Verdict {
+  const t = dirArgs(name, args), dirs = t.length ? t : pos.slice(-1);
+  const pours = isRecursive(name, args) || pos.slice(0, -1).some((s) => /(^|[\\/])\.?$|[\\/]$/.test(s.v)) || /^(rsync|ditto|robocopy|xcopy)$/.test(name);
+  if (!pours) return safe();
+  const hit = dirs.find((d) => !d.vars && !d.subst && protectedBelow(resolvePath(d.v, ctx.home, ctx.cwd ?? ctx.home), ctx.home));
+  return hit ? ask(`That copies a whole folder into ${hit.v}, which holds startup files or settings.`) : safe();
+}
+/** What a link points at is read through the link later, so it is checked like a read of everything in it. */
+function linkSources(pos: Word[], args: Word[], ctx: Ctx): Verdict[] {
+  const t = dirArgs('ln', args)[0], srcs = t || pos.length === 1 ? pos : pos.slice(0, -1), link = t ? t.v : pos.length === 1 ? '.' : pos.at(-1)!.v;
+  const soft = has(args, /^(-[a-zA-Z]*s[a-zA-Z]*|--symbolic)$/), base = resolvePath(link, ctx.home, ctx.cwd ?? ctx.home);
+  return srcs.flatMap((s) => [readPath(s, ctx, true), // a relative symlink target is relative to the link's own folder
+    ...(soft && !s.vars && !/^([/~]|[a-z]:[\\/])/i.test(s.v) ? [checkRead(nodePath.posix.join(isDir(base) ? base : nodePath.posix.dirname(base), slash(s.v)), ctx.home, { recursive: true })] : [])]);
 }
 
 /** Folders named by -t, -C or -d that a copy or unpack writes into. */
@@ -180,11 +227,18 @@ function gitRule(args: Word[], ctx: Ctx): Verdict {
 function gitSub(args: Word[], ctx: Ctx): Verdict {
   if (has(args, P.CHANGING_FLAGS.git!)) return ask('That git option writes files or runs another program.');
   const i = args.findIndex((a) => !/^-/.test(a.v));
-  if (i !== 0) return review('That git command changes where or how git runs.');
+  if (i !== 0) { // -C dir, --git-dir and the like come first: the subcommand after them gets its own rule, run somewhere else
+    let k = 0;
+    while (args[k] && /^-/.test(args[k]!.v)) k += /^(-C|--git-dir|--work-tree|--namespace)$/.test(args[k]!.v) ? 2 : 1;
+    return worst(review('That git command changes where or how git runs.'), args[k] ? gitSub(args.slice(k), { ...ctx, cwd: null }) : safe());
+  }
   const sub = args[0]!.v, rest = args.slice(1), pos = positionals(rest, ctx.win);
   if (/^(reset|clean|checkout|restore|stash|rm|switch|merge|rebase|pull|apply|am|cherry-pick|revert)$/.test(sub) && reachesReadOnly(ctx, ctx.cwd === null ? null : repoRoot(ctx.cwd) ?? ctx.cwd)) return block(READ_ONLY_REASON);
   // Throwing work away or rewriting history asks; ordinary commits, fetches and pushes are the middle tier.
   if (P.GIT_DESTROY.test(sub) || P.GIT_DESTROY_IF[sub] && has(rest, P.GIT_DESTROY_IF[sub]) || sub === 'push' && has(rest, /^(-f|--force|--force-with-lease(=.*)?|--force-if-includes|--mirror|--delete|-d|--prune)$|^\+/)) return ask(`That git ${sub} can throw away work or rewrite history.`);
+  // git config can set core.fsmonitor, core.pager or an alias that runs a program on the next git command.
+  if (sub === 'config' && !/^(get|list)$/.test(pos[0]?.v ?? '') && (pos.length > 1 || /^(set|unset|edit|rename-section|remove-section)$/.test(pos[0]?.v ?? '') || has(rest, /^(--add|--unset(-all)?|--replace-all|--rename-section|--remove-section|-e|--edit)$/))) return ask('That git config command changes settings, which can make git run other programs.');
+  if (sub === 'bisect' && pos[0]?.v === 'run' || sub === 'submodule' && pos.some((p) => p.v === 'foreach')) return ask(`That git ${sub} runs a command.`);
   if (!P.GIT_LOOK.has(sub)) return review(`git ${sub} changes the repository or shows file contents through other programs.`);
   if (has(rest, P.GIT_CHANGE_ARGS)) return ask(`That git ${sub} command changes the repository.`);
   if ((sub === 'branch' || sub === 'tag') && pos.length && !has(rest, /^(-l|--list|-a|--all|-r|--remotes|--contains|--merged|--no-merged|--points-at)$/)) return review(`That makes a new ${sub}.`);

@@ -44,7 +44,6 @@ export class Session extends EventEmitter<{ event: [KEvent] }> {
   }
   get home() { return this.#o.home; }
   get notes() { return this.#o.memory.notes; }
-  set memory(m: Memory) { this.#o.memory = m; }
   send(e: KEvent) { this.emit('event', e); }
   /** A new user message: the step budget and the repeat guard start again; taint does not. */
   newTurn() { this.#steps = 0; this.#seen.clear(); }

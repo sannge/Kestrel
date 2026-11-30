@@ -95,9 +95,11 @@ test('ChatGPT brain: Codex starts with its own tools off, read-only, and other M
 });
 
 test('ChatGPT brain: a Codex that quits before reading the prompt fails the turn, never the whole app (EPIPE)', async (t) => {
-  const { s, home } = session(t), stub = nodePath.join(home, 'codex.sh'), was = process.env.KESTREL_CODEX;
-  fs.writeFileSync(stub, '#!/bin/sh\necho "not signed in: run codex login" >&2\nexit 3\n', { mode: 0o755 });
-  process.env.KESTREL_CODEX = stub; t.after(() => { if (was === undefined) delete process.env.KESTREL_CODEX; else process.env.KESTREL_CODEX = was; });
+  // The stub "codex" is Node itself: Codex's first argument, exec, is then a script (in the turn's folder) that quits
+  // without reading stdin. Windows can spawn that too, unlike a shell script.
+  const { s, home } = session(t), was = process.env.KESTREL_CODEX;
+  fs.writeFileSync(nodePath.join(home, 'exec'), 'console.error("not signed in: run codex login"); process.exit(3);\n');
+  process.env.KESTREL_CODEX = process.execPath; t.after(() => { if (was === undefined) delete process.env.KESTREL_CODEX; else process.env.KESTREL_CODEX = was; });
   const brain = new CodexBrain({ bridge: new McpBridge(), url: () => 'http://127.0.0.1:1/mcp' });
   await assert.rejects(brain.turn('x'.repeat(2_000_000), s, new AbortController().signal), /Codex exited with 3\. Sign in to ChatGPT/);
   const events: { state: string }[] = [], login = startLogin('chatgpt', (e) => events.push(e));

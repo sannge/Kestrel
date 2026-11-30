@@ -7,7 +7,7 @@ import os from 'node:os';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import nodePath from 'node:path';
-import { fetchUpdate, newer, target } from '../src/update/update.ts';
+import { fetchUpdate, install, newer, target } from '../src/update/update.ts';
 
 test('newer compares versions, ignoring a v or V in front', () => {
   assert.ok(newer('v0.2.1', '0.2.0')); assert.ok(newer('V1.0.0', '0.9.9')); assert.ok(newer('v0.10.0', '0.9.0'));
@@ -61,4 +61,12 @@ test('a download bigger than GitHub said leaves nothing behind', async () => {
   const exe = crypto.randomBytes(1000), dir = tmp(), gh = await github({ 'Kestrel-Setup.exe': exe }, `${hex(exe)}  Kestrel-Setup.exe\n`, 'v0.3.0', '/dl/', 70_000);
   try { await assert.rejects(fetchUpdate('Kestrel-Setup.exe', dir, '0.2.0', gh.api, gh.files), /bigger than GitHub said/); } finally { gh.close(); }
   assert.deepEqual(fs.readdirSync(dir), [], 'no .part file is left');
+});
+
+test("an installer that can't start fails the install instead of crashing Kestrel", async () => {
+  const dir = tmp(); fs.mkdirSync(dir, { recursive: true });
+  const file = nodePath.join(dir, 'Kestrel-Setup.exe'), body = Buffer.from('not a program');
+  fs.writeFileSync(file, body, { mode: 0o600 }); // not executable: spawn emits 'error' (EACCES)
+  await assert.rejects(install({ version: '9.9.9', file, sha: hex(body) }, dir, false, nodePath.join(dir, 'log'), process.pid, 'win32'), /EACCES|UNKNOWN|ENOENT/);
+  fs.rmSync(nodePath.dirname(dir), { recursive: true, force: true });
 });
