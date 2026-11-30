@@ -5,7 +5,7 @@ param([string]$Log, [string]$Done)
 $api = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/check-runs"
 $h = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = 'application/vnd.github+json' }
 function Call($method, $url, $body) { try { Invoke-RestMethod $url -Method $method -TimeoutSec 20 -Headers $h -Body ($body | ConvertTo-Json -Depth 4) } catch { Write-Warning $_ } }
-$id = (Call Post $api @{ name = "Windows test probe $env:PROBE_REP"; head_sha = $env:GITHUB_SHA; status = 'in_progress' }).id
+$id = (Call Post $api @{ name = 'Windows test probe'; head_sha = $env:GITHUB_SHA; status = 'in_progress' }).id
 $t0 = Get-Date; $timeline = @(); $base = Get-Service | ForEach-Object { "$($_.Name)=$($_.Status)" }
 while ($id -and ((Get-Date) - $t0).TotalMinutes -lt 40) {
   $over = Test-Path $Done; $os = Get-CimInstance Win32_OperatingSystem; $ps = Get-CimInstance Win32_Process

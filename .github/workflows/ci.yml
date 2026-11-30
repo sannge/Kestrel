@@ -110,8 +110,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-        rep: [1, 2, 3, 4, 5, 6] # TEMPORARY: six Windows runs per push, to check the hang is gone
-        exclude: [{ os: macos-latest, rep: 2 }, { os: macos-latest, rep: 3 }, { os: macos-latest, rep: 4 }, { os: macos-latest, rep: 5 }, { os: macos-latest, rep: 6 }]
     runs-on: ${{ matrix.os }}
     env:
       KESTREL_NO_LAUNCH: '1'
@@ -161,7 +159,6 @@ jobs:
         # runner is doing to its own check run (scripts/ci-windows-probe.ps1). Past 9 minutes, what still runs is stopped.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PROBE_REP: ${{ matrix.rep }}
         run: |
           $t = $env:RUNNER_TEMP; $log = "$t\windows-test.log"; $fin = "$t\windows-test.done"
           Get-ChildItem env: | Export-Clixml "$t\env.xml"
@@ -191,7 +188,6 @@ jobs:
           Get-Process | Where-Object { $_.Path -like "$dir*" -or $_.Path -like '*Kestrel-Setup*' } | Format-Table Id, Path
           Get-Process | Where-Object { $_.Path -like "$dir*" -or $_.Path -like '*Kestrel-Setup*' } | Stop-Process -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
-        if: matrix.rep == 1
         with:
           name: kestrel-${{ runner.os }}
           path: dist/*
