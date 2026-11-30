@@ -134,6 +134,7 @@ export class App {
       const b = ran;
       if (b) { this.#saved = { v: 1, brain: b.id, state: b.save(), history: this.history, taint: this.session.taint.state }; try { saveChat(this.#chatFile, this.#saved); } catch (e) { console.error('[kestrel] chat not saved:', (e as Error).message); } }
       if (this.#stale) { this.#stale = false; this.forgetBrains(); } // saved above first, so the fresh brain carries on from it
+      if (this.#toolsLate) { this.#toolsLate = false; this.#joinTools(); }
     }
   }
   /** Voice mode's tool calls: Stop and New chat end them, as they end a typed turn. */
@@ -141,13 +142,16 @@ export class App {
   stop() { this.#turn?.abort(); this.live?.stop.abort(); this.live = null; this.session.approvals.cancelAll(); }
   /** A new chat: the brains forget, and the taint starts clean because nothing is in the conversation any more. */
   reset() { this.stop(); for (const b of this.#brains.values()) b.reset(); this.session = this.#newSession(); this.history = []; this.#saved = null; forgetChat(this.#chatFile); this.emit({ type: 'taint', private: [], untrusted: [] }); }
+  /** Tools of a server taken out of mcp.json (or disabled) leave too: only servers' names hold __. */
+  #joinTools() {
+    for (const n of [...this.session.tools.keys()]) if (n.includes('__')) this.session.tools.delete(n);
+    for (const t of this.servers.tools) this.session.tools.set(t.name, t);
+  }
+  #toolsLate = false; // servers (re)connected while a message ran: their tools join when it ends
   /** Connects the user's tool servers (mcp.json). Their tools join this chat once no message is running. */
   async startServers(): Promise<void> {
     await this.servers.start();
-    if (!this.#turn) { // tools of a server taken out of mcp.json (or disabled) leave too: only servers' names hold __
-      for (const n of [...this.session.tools.keys()]) if (n.includes('__')) this.session.tools.delete(n);
-      for (const t of this.servers.tools) this.session.tools.set(t.name, t);
-    }
+    if (this.#turn) this.#toolsLate = true; else this.#joinTools();
     const bad = this.servers.status.filter((s) => !s.ok);
     if (bad.length) this.emit({ type: 'status', text: `Tool server ${bad.map((s) => `${s.name}: ${s.error}`).join('; ')}` });
   }

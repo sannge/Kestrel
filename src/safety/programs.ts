@@ -20,7 +20,7 @@ export const WRAPPER_VALUES: Record<string, Set<string>> = {
   stdbuf: new Set(['-i', '-o', '-e', '--input', '--output', '--error']), nice: new Set(['-n', '--adjustment']), arch: new Set(['-d']), ionice: new Set(['-c', '-n', '--class', '--classdata']),
 };
 /** Build tools: they run the project's own code, which is the middle tier like `npm test`. */
-export const BUILDERS = new Set(['make', 'cmake', 'ninja', 'meson', 'gradle', 'mvn', 'cargo', 'go', 'tsc', 'dotnet', 'swift', 'rustc', 'javac', 'java', 'gcc', 'g++', 'clang', 'cc']);
+export const BUILDERS = new Set(['make', 'pytest', 'cmake', 'ninja', 'meson', 'gradle', 'mvn', 'cargo', 'go', 'tsc', 'dotnet', 'swift', 'rustc', 'javac', 'java', 'gcc', 'g++', 'clang', 'cc']);
 /** Options naming the folder a copy or unpack writes into. */
 export const DIR_FLAGS: Record<string, RegExp> = {
   cp: /^(-t|--target-directory)$/, mv: /^(-t|--target-directory)$/, ln: /^(-t|--target-directory)$/, install: /^(-t|--target-directory)$/,
@@ -84,4 +84,4 @@ export const RUNS_PACKAGES = new Set(['npx', 'pnpx', 'bunx', 'uvx']);
 /** Git subcommands that can throw away work or rewrite history. */
 export const GIT_DESTROY = /^(clean|restore|filter-branch|filter-repo|gc|prune|reflog|update-ref|replace|rm)$/;
 /** ...and the ones that do only with these arguments. */
-export const GIT_DESTROY_IF: Record<string, RegExp> = { reset: /^--(hard|merge|keep)$/, checkout: /^(-f|--force|--discard-changes|--|\.|-B)$/, switch: /^(-f|--force|--discard-changes|-C)$/, stash: /^(drop|clear)$/, branch: /^(-D|--delete)$/ };
+export const GIT_DESTROY_IF: Record<string, RegExp> = { reset: /^--(hard|merge|keep)$/, checkout: /^(-f|--force|--discard-changes|--|\.|-B)$/, switch: /^(-f|--force|--discard-changes|-C)$/, stash: /^(drop|clear)$/, worktree: /^(-f|--force)$/, branch: /^(-D|--delete)$/ };

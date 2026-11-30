@@ -78,7 +78,7 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
     if (win && !word && /[\u2013\u2014\u2015]/.test(c)) { w().v += '-'; continue; } // PowerShell reads an en or em dash as -
     if (c === '(' || c === ')' || ((c === '{' || c === '}') && !word && /[\s;]|^$/.test(n))) { part.group = true; endWord(); continue; }
     const bw = word as Word | null; // a{b,c} and a{1..3} expand in bash (macOS /bin/sh), so the real names aren't the text
-    if (!win && c === '}' && bw && /\{[^{}]*(,|\.\.)[^{}]*$/.test(bw.v)) bw.vars = true;
+    if (!win && c === '}' && bw && !bw.vars && /\{[^{}]*(,|\.\.)[^{}]*$/.test(bw.v)) bw.vars = true;
     if (c === '*' || c === '?' || (!win && c === '[')) w().glob = true;
     w().v += c;
   }

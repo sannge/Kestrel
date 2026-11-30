@@ -38,6 +38,7 @@ export function expandGlob(pattern: string, caseless = process.platform !== 'lin
       if (next.length > MAX) return null;
     }
     found = next;
+    if (!found.length) return []; // nothing matched this far, so nothing deeper can
   }
   return found.filter((p) => { try { fs.lstatSync(p); return true; } catch { return false; } });
 }

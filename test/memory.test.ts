@@ -138,3 +138,16 @@ test('forgetting a fact rewrites the inbox note whole: a save that fails leaves 
     assert.equal(fs.readFileSync(file, 'utf8'), before, 'never half-written in place');
   } finally { m.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a note changed twice within the same clock tick (a coarse file system) is still re-read', async (t) => {
+  const dir = tmp(), notes = nodePath.join(dir, 'Notes'), file = nodePath.join(notes, 'n.md');
+  fs.mkdirSync(notes); fs.writeFileSync(file, 'The spare key is under the blue pot.');
+  const m = new Memory({ dbFile: nodePath.join(dir, 'm.db'), notesDir: notes });
+  t.after(() => { m.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await m.sync();
+  const { atime, mtime } = fs.statSync(file);
+  fs.writeFileSync(file, 'The spare key is with the neighbour now.'); fs.utimesSync(file, atime, mtime); // same mtime, new text
+  await m.sync();
+  const hits = await m.search('spare key');
+  assert.ok(hits.some((h) => /neighbour/.test(h.text)) && !hits.some((h) => /blue pot/.test(h.text)), JSON.stringify(hits));
+});

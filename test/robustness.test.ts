@@ -51,6 +51,16 @@ test('the audit check is done once, then kept up to date as Kestrel appends', ()
   fs.rmSync(dir, { recursive: true });
 });
 
+test('an audit line that could not be written (disk full, a locked file) does not break the chain for the next ones', () => {
+  const dir = tmp(), file = nodePath.join(dir, 'a.jsonl'), a = new Audit(file), real = fs.appendFileSync;
+  a.write({ kind: 'turn', note: 'one' });
+  fs.appendFileSync = () => { throw Object.assign(new Error('no space left'), { code: 'ENOSPC' }); };
+  try { assert.throws(() => a.write({ kind: 'turn', note: 'lost' }), /no space/); } finally { fs.appendFileSync = real; }
+  a.write({ kind: 'turn', note: 'two' });
+  assert.deepEqual(verify(file), { ok: true, lines: 2 }); assert.deepEqual(a.verified, { ok: true, lines: 2 });
+  fs.rmSync(dir, { recursive: true });
+});
+
 test('a scheduled task that errored is not announced as finished', async (t) => {
   const dir = tmp(), saved = process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_API_KEY;
   fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'api', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
@@ -139,6 +149,21 @@ test('a brain picked while a message runs still lets that message be saved', asy
   assert.equal(saved.brain, 'local'); assert.equal(saved.history[0].text, 'remember this turn');
 });
 
+test('tool servers that connect while a message runs join the chat once it ends', async (t) => {
+  const dir = tmp(), file = nodePath.join(dir, 'mcp.json');
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'local', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', nodePath.resolve('test/fixtures/echo-server.ts')] } } }));
+  const app = new App(dir);
+  t.after(async () => { app.close(); await app.servers.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  let finish = () => {};
+  app.brain().turn = () => new Promise<void>((r) => (finish = r));
+  const done = app.send('hello'); // typed while the servers were still starting (or during a Reconnect)
+  await app.startServers();
+  assert.ok(!app.session.tools.has('echo__echo'), 'the running message keeps the tools it started with');
+  finish(); await done;
+  assert.ok(app.session.tools.has('echo__echo'), 'the next message has them');
+});
+
 test('two quick Reconnects leave one copy of each tool server running, not two', async (t) => {
   const dir = tmp(), file = nodePath.join(dir, 'mcp.json'), pids = nodePath.join(dir, 'pids.txt');
   fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'api', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
@@ -152,7 +177,8 @@ test('two quick Reconnects leave one copy of each tool server running, not two',
   assert.ok(app.session.tools.has('echo__echo') && app.servers.status[0]?.ok);
 });
 
-test('a screen helper reply that comes in just after the helper exits still answers the call', async (t) => {
+// Windows doesn't hand a pipe to a grandchild this way, so the late writer has no output there.
+test('a screen helper reply that comes in just after the helper exits still answers the call', { skip: process.platform === 'win32' }, async (t) => {
   const { Helper } = await import('../src/screen/helper.ts');
   // The helper exits at once; something it left holding its output writes the reply a moment later.
   const late = `setTimeout(() => process.stdout.write(JSON.stringify({ id: 1, ok: true, result: { n: 1 } }) + '\\n'), 300)`;

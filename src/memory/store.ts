@@ -60,12 +60,15 @@ export class Memory {
       const rel = nodePath.relative(this.notes, file).split(nodePath.sep).join('/');
       seen.add(rel);
       let stat: fs.Stats; try { stat = fs.statSync(file); } catch { continue; } // vanished since the walk
+      // A note changed in the last 2 s keeps no mtime, so it is read again next time: a second change in the same tick
+      // (a coarse clock: 1 s on HFS+, 2 s on FAT) leaves the mtime as it was, and would never be re-read otherwise.
+      const mtime = Date.now() - stat.mtimeMs > 2000 ? Math.floor(stat.mtimeMs) : -1;
       const row = this.db.prepare('select sha, mtime from files where path = ?').get(rel) as { sha: string; mtime: number } | undefined;
       if (row && row.mtime === Math.floor(stat.mtimeMs)) continue;
       let text: string; try { text = fs.readFileSync(file, 'utf8'); } catch { continue; } // unreadable: skip, keep indexing the rest
       const sha = createHash('sha256').update(text).digest('hex');
-      if (row?.sha === sha) { this.db.prepare('update files set mtime = ? where path = ?').run(Math.floor(stat.mtimeMs), rel); continue; }
-      try { await this.#index(rel, text, sha, Math.floor(stat.mtimeMs)); indexed++; } catch (e) {
+      if (row?.sha === sha) { this.db.prepare('update files set mtime = ? where path = ?').run(mtime, rel); continue; }
+      try { await this.#index(rel, text, sha, mtime); indexed++; } catch (e) {
         // One bad note doesn't stop the rest. But if the model itself can't embed, say so, so the caller can fall back.
         if (!failed++ && !(await this.#embeds())) throw e;
         console.error(`[kestrel] memory: skipped ${rel}: ${(e as Error).message}`);

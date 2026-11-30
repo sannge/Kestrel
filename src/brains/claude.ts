@@ -15,10 +15,11 @@ export class ClaudeBrain implements Brain {
   readonly id = 'claude'; readonly label = 'Claude (your subscription)';
   readonly #model?: string;
   #resume?: string;
+  #chat = 0; // bumped by New chat, so a late start message from the old chat can't bring it back
   constructor({ model }: { model?: string } = {}) { this.#model = model; }
-  reset() { this.#resume = undefined; }
+  reset() { this.#resume = undefined; this.#chat++; }
   save() { return this.#resume; }
-  restore(id: unknown) { if (typeof id === 'string') this.#resume = id; }
+  restore(id: unknown) { if (typeof id === 'string' && /^[\w-]{1,100}$/.test(id)) this.#resume = id; }
 
   async turn(text: string, s: Session, signal: AbortSignal): Promise<void> {
     const server = createSdkMcpServer({
@@ -28,7 +29,7 @@ export class ClaudeBrain implements Brain {
         return mcpResult(r);
       })),
     });
-    const abort = new AbortController();
+    const abort = new AbortController(), chat = this.#chat;
     signal.addEventListener('abort', () => abort.abort(), { once: true });
     const run = query({
       prompt: text,
@@ -39,7 +40,7 @@ export class ClaudeBrain implements Brain {
       },
     });
     for await (const m of run) {
-      if (m.type === 'system' && m.subtype === 'init') this.#resume = m.session_id;
+      if (m.type === 'system' && m.subtype === 'init') { if (chat === this.#chat && !signal.aborted) this.#resume = m.session_id; }
       else if (m.type === 'stream_event' && m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') s.send({ type: 'text', text: m.event.delta.text });
       else if (m.type === 'result' && m.subtype !== 'success') s.send({ type: 'status', text: `Claude stopped: ${m.subtype.replace(/_/g, ' ')}.` });
     }

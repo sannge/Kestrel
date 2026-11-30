@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import nodePath from 'node:path';
 import { ask, block, review, safe, worst, type Verdict } from './verdict.ts';
-import { checkRead, checkWrite, inHome, repoRoot, isUnc, inReadOnly, isBroad, isNoWritePath, onPath, protectedBelow, READ_ONLY_REASON, realOf, resolvePath, slash } from './paths.ts';
+import { checkRead, checkWrite, inHome, isDir, onDisk, repoRoot, isUnc, inReadOnly, isBroad, isNoWritePath, onPath, protectedBelow, READ_ONLY_REASON, realOf, resolvePath, slash } from './paths.ts';
 import type { Part, Word } from './lexer.ts';
 import { classifyCommand, readPath, type Ctx } from './command.ts';
 import { fetchWrites } from './fetch.ts';
@@ -54,7 +54,7 @@ function targets(ws: Word[], ctx: Ctx, recursive: boolean): Verdict[] {
     // Straight into home, or into a repository's own .git folder, where git keeps the settings that can run programs.
     if (a === home || /(^|\/)\.git(\/|$)/.test(a)) return ask(`That changes ${w.v} directly.`);
     // Changing a file that isn't there yet, or one in a project folder git can restore, is the middle tier.
-    return (!fs.existsSync(abs) || repoRoot(nodePath.posix.dirname(abs)) ? review : ask)(`That changes ${w.v}.`);
+    return (!onDisk(abs) || repoRoot(nodePath.posix.dirname(abs)) ? review : ask)(`That changes ${w.v}.`);
   });
 }
 
@@ -67,7 +67,6 @@ function reachesReadOnly(ctx: Ctx, scope: string | null): boolean {
   return dirs.some((d) => d === s || d.startsWith(s + '/') || s.startsWith(d + '/'));
 }
 
-const isDir = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 const SED_PRINT = /^\s*((\d+|\$|\/[^/]*\/)(\s*,\s*(\d+|\$|\/[^/]*\/))?\s*)?p\s*$/;
 
 export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): Verdict {
@@ -253,7 +252,14 @@ function gitRule(args: Word[], ctx: Ctx): Verdict {
   // clone, worktree add, mv and checkout-index --prefix write files where they're told, startup folders included; tag -F reads its file.
   const into = [...(sub === 'clone' ? named.filter((w) => !url(w)) : sub === 'worktree' && named[0]?.v === 'add' ? named.slice(1) : sub === 'mv' ? named : []), ...val('--prefix', '--separate-git-dir')];
   if (into.length > 8) return worst(gitSub(args, ctx), ask(`That git ${sub} names more places to write than I check one by one.`));
-  return worst(gitSub(args, ctx), ...val('-F', '--file').map((w) => readPath(w, ctx, false)), ...targets(into, ctx, false), ...into.map((w) => {
+  // -C and --work-tree name the tree git adds, stashes or cleans: home, or a folder holding keys, would go into a commit or a stash whole.
+  const trees: Word[] = [];
+  for (let k = 0; args[k] && /^-/.test(args[k]!.v); k += /^(-C|--work-tree|--git-dir|--namespace)$/.test(args[k]!.v) ? 2 : 1) {
+    const o = args[k]!.v;
+    if (/^(-C|--work-tree)$/.test(o) && args[k + 1]) trees.push(args[k + 1]!); else if (o.startsWith('--work-tree=')) trees.push({ ...args[k]!, v: o.slice(12) });
+  }
+  const scope = trees.map((w) => (w.vars || w.subst || checkRead(resolvePath(w.v, ctx.home, ctx.cwd ?? ctx.home), ctx.home, { recursive: true }).level !== 'safe' ? ask(`That points git at ${w.v}, which holds keys or every app's data.`) : safe()));
+  return worst(gitSub(args, ctx), ...scope, ...val('-F', '--file').map((w) => readPath(w, ctx, false)), ...targets(into, ctx, false), ...into.map((w) => {
     const at = resolvePath(w.v, ctx.home, ctx.cwd ?? ctx.home);
     return !w.vars && !w.subst && (protectedBelow(at, ctx.home) || onPath(`${at}/x`, ctx.home)) ? ask(`That fills ${w.v}, which holds startup files, settings or programs on your PATH.`) : safe();
   }), has(args, /^--no-index$/) ? ask('git --no-index compares any two files, outside the repository too.') : safe(), ...named.map((w) => readPath(rev(w), ctx, false)), ...targets(out, ctx, false));

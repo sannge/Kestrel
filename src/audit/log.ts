@@ -35,8 +35,9 @@ export class Audit {
   }
   write(e: Omit<Entry, 'at'>): void {
     const body = canonical({ ...redact(e) as object, at: new Date().toISOString() });
-    this.#prev = hash(this.#prev, body);
-    fs.appendFileSync(this.file, `${JSON.stringify({ body, hash: this.#prev })}\n`, { mode: 0o600 });
+    const next = hash(this.#prev, body); // moved on only once the line is in the file, so a failed write can't break the chain
+    fs.appendFileSync(this.file, `${JSON.stringify({ body, hash: next })}\n`, { mode: 0o600 });
+    this.#prev = next;
     if (this.#verified?.ok) this.#verified = { ok: true, lines: this.#verified.lines + 1 }; // each line chains onto the last
   }
   /** verify() once, then kept up to date as this (the only) writer appends, so the window's state stays cheap. */

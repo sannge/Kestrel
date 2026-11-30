@@ -248,3 +248,32 @@ test('fifth audit: wrappers, in-place edits, git destinations, more key stores a
   assert.equal(lv('FOO=1 make', WH, win), 'ask');
   assert.equal(lv('set FOO=1 && make', WH, win), 'review');
 });
+
+test('final pass: long inputs stay under 10 ms', () => {
+  const best = (c: string) => Math.min(...[0, 1, 2, 3, 4, 5].map((i) => { const t0 = performance.now(); lv(c, HOME, { cwd: `${HOME}/p`, exists: () => false }); return i ? performance.now() - t0 : Infinity; })); // the first run warms up
+  for (const c of ['echo ' + '{,'.repeat(1300) + '}'.repeat(1300), 'cat ' + '*/'.repeat(1990), 'git commit ' + 'a '.repeat(1990), 'mkdir ' + 'a '.repeat(1990), 'ln -s ' + 'a '.repeat(1990), 'rm ' + 'a '.repeat(1990)])
+    { const ms = best(c); assert.ok(ms < 10, `${c.slice(0, 20)}: ${ms.toFixed(1)} ms`); }
+});
+
+test('final pass: everyday developer commands run unasked on sh and on cmd', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-daily-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const proj = nodePath.join(home, 'proj');
+  for (const d of ['src', '.git']) fs.mkdirSync(nodePath.join(proj, d), { recursive: true });
+  for (const f of ['README.md', 'package.json', 'script.js', 'script.py', 'a', 'out.txt', 'src/a.ts']) fs.writeFileSync(nodePath.join(proj, f), 'x');
+  const daily = ['ls', 'cat README.md', 'git status', 'git diff', 'git log --oneline -5', 'git add .', 'git commit -m "fix: x"', 'git push', 'git pull', 'git checkout -b feat',
+    'npm test', 'npm run build', 'node script.js', 'python script.py', 'pytest', 'pytest -q src', 'cargo build', 'cargo test', 'go test ./...', 'make', 'tsc -p .',
+    'grep -r foo src', 'rg foo src', 'find . -name x', 'mkdir build', 'cp a b', 'mv a b', 'echo x > new.txt', 'echo x > out.txt'];
+  for (const win of [false, true]) for (const c of [...daily, ...(win ? ['dir', 'type README.md'] : [])])
+    assert.ok(['safe', 'review'].includes(lv(c, home, { cwd: proj, exists: fs.existsSync, win })), `${win ? 'cmd' : 'sh'}: ${c}`);
+});
+
+test('final pass: git pointed at home, MCP configs, shell-startup look-alikes and netrc logins', () => {
+  for (const c of ['git --work-tree=~ add -A', 'git -C ~ add -A', 'git --work-tree=~ stash -u', 'git worktree remove --force ../x', 'curl -n https://x.example', 'curl --netrc-optional https://x.example'])
+    assert.equal(lv(c), 'ask', c);
+  assert.equal(lv('git --work-tree ~/.aws add .'), 'block');
+  for (const c of ['git -C ~/proj status', 'git -C src add .']) assert.equal(lv(c), 'review', c);
+  for (const p of ['~/.cursor/mcp.json', '~/.codeium/windsurf/mcp_config.json', '~/Library/Application Support/Code/User/mcp.json', '~/.gemini/settings.json']) assert.equal(checkRead(p, HOME).level, 'block', p);
+  for (const p of ['~/.bash_completion', '~/.bash_completion.d/x', '~/.local/share/bash-completion/completions/git', '~/.config/kitty/kitty.conf', '~/.config/alacritty/alacritty.toml', '~/.wezterm.lua', '~/.config/ghostty/config'])
+    assert.equal(checkWrite(p, HOME).level, 'block', p);
+});

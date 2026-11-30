@@ -17,6 +17,8 @@ const SECRET = [
   /(^|\/)\.(netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)$/, /(^|\/)\.config\/(gh|gcloud|op|anthropic|hub|rclone|github-copilot)(\/|$)/,
   /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.[\w.-]+$/,
   /(^|\/)jarvis\/data\/secrets\.json$/, /(^|\/)library\/(keychains|cookies)(\/|$)/, /\/(cookies|login data( for account)?|web data|local state)(-journal)?$/,
+  // Editors' and agents' tool-server settings: they hold API keys, and name programs that start with the editor.
+  /(^|\/)(\.cursor\/mcp\.json|\.codeium\/windsurf\/mcp_config\.json|code\/user\/mcp\.json|\.gemini\/settings\.json)$/,
   /(^|\/)\.env(?!\.(example|sample|template)$)(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn|ppk)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?([.~][\w~]*)?$/,
   /(^|\/)\.(bash|zsh|fish|python|node_repl|psql|mysql|sh|sqlite|rediscli|irb)_history$/, /(^|\/)(\.zhistory|\.histfile|\.local\/share\/zsh\/history|\.config\/fish\/fish_history)$/, /(^|\/)\.zsh_sessions(\/|$)/, /(^|\/)consolehost_history\.txt$/,
   /(^|\/)appdata\/(roaming\/microsoft\/(credentials|protect|crypto|systemcertificates)|local\/microsoft\/credentials)(\/|$)/,
@@ -37,7 +39,9 @@ const PRIVATE = [
 ];
 /** Writing here could make something run later on its own, or change how the system or this app behaves. */
 const NO_WRITE = [
-  /(^|\/)\.(zshrc(\.zwc)?|zprofile|zshenv|zlogin|zlogout|zcompdump[\w.-]*|kshrc|mkshrc|cshrc|tcshrc|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc|bash_aliases)$/,
+  /(^|\/)\.(zshrc(\.zwc)?|zprofile|zshenv|zlogin|zlogout|zcompdump[\w.-]*|kshrc|mkshrc|cshrc|tcshrc|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc|bash_aliases|bash_completion|wezterm\.lua)$/,
+  // bash sources completion files at every start; terminals' settings name the shell (or the code) they start.
+  /(^|\/)(\.bash_completion\.d|\.local\/share\/bash-completion|\.config\/(kitty|alacritty|wezterm|ghostty))(\/|$)/,
   // Startup files of editors, multiplexers and REPLs that can run shell commands when they start.
   /(^|\/)\.(vimrc|gvimrc|exrc|emacs|tmux\.conf|screenrc|psqlrc|sqliterc|irbrc|pryrc|rprofile|hgrc|condarc|lesskey)$/, /(^|\/)\.(emacs\.d|vim|oh-my-zsh|pip)(\/|$)/, /(^|\/)\.config\/(nvim|tmux|pip|zsh|lesskey)(\/|$)/, /(^|\/)\.git\/(config|hooks)(\/|$)/,
   /(^|\/)\.config\/(fish|autostart|autostart-scripts|systemd|environment\.d|git|plasma-workspace\/(env|shutdown))(\/|$)/,
@@ -79,7 +83,8 @@ export function protectedBelow(abs: string, home: string): boolean {
 const SYSTEM = /^\/(system|usr|bin|sbin|etc|private\/(etc|var)|library|applications|var|opt|cores|boot|dev|proc|sys|lib|lib64|root|snap)(\/|$)/;
 
 /** An absolute, normalized, forward-slash path: "~" and relative paths resolve against home (or cwd). */
-export function resolvePath(p: string, home: string, cwd = home): string {
+export const resolvePath = (p: string, home: string, cwd = home): string => kept(`path:${home}\0${cwd}\0${p}`, () => resolveText(p, home, cwd));
+function resolveText(p: string, home: string, cwd: string): string {
   const s = trimWin(slash(p).trim()).replace(/^\/\/[?.]\/(?=[a-z]:)/i, ''), h = slash(home), c = slash(cwd); // \\?\C:\x is C:\x
   // C:x is relative to the folder Windows keeps for drive C: the current folder if it's on C:, else (as a best guess) the drive's root.
   const drive = /^[a-z]:(?!\/)/i.test(s) && /^[a-z]:\//i.test(h) ? s.slice(0, 2) : '';
@@ -92,44 +97,64 @@ export const isUnc = (p: string): boolean => /^\/\/[^/]/.test(slash(p).trim()) &
 const UNC = (p: string) => ask(`${p} is on another computer's network share.`);
 const relTo = (abs: string, home: string): string => (abs === home ? '' : abs.startsWith(home + '/') ? abs.slice(home.length + 1) : abs);
 
+/** Disk answers kept for one whole check (a command line looks at the same folders hundreds of times); null outside one. */
+let memo: Map<string, unknown> | null = null;
+export function remembering<T>(fn: () => T): T {
+  if (memo) return fn();
+  memo = new Map();
+  try { return fn(); } finally { memo = null; }
+}
+const kept = <T>(key: string, get: () => T): T => {
+  if (!memo) return get();
+  const v = memo.get(key);
+  if (v !== undefined || memo.has(key)) return v as T;
+  const got = get();
+  memo.set(key, got);
+  return got;
+};
+
 /** Where a path really leads once symlinks are followed: the deepest part that exists is resolved, the rest kept. */
-export function realOf(abs: string, depth = 0): string {
-  if (depth > 8) return abs;
-  const rest: string[] = [];
-  for (let at = abs; ;) {
-    if (!isAbs(at) && !/^[a-z]:$/i.test(at)) return abs;
-    try {
-      if (fs.lstatSync(at).isSymbolicLink()) {
-        const t = slash(fs.readlinkSync(at));
-        return realOf(posix.join(isAbs(t) ? t : posix.join(posix.dirname(at), t), ...rest), depth + 1);
-      }
-      return posix.join(slash(fs.realpathSync.native(at)), ...rest);
-    } catch {
-      const up = posix.dirname(at);
-      if (up === at || up === '.') return abs;
-      rest.unshift(posix.basename(at));
-      at = up;
-    }
+export const realOf = (abs: string, depth = 0): string => kept(`real:${depth}:${abs}`, () => realOfDisk(abs, depth));
+function realOfDisk(abs: string, depth: number): string {
+  if (depth > 8 || !isAbs(abs)) return abs;
+  // From the root down to the deepest part that is there (once one part is missing, nothing below it can be): a long
+  // made-up path costs a few looks, not one per level.
+  const root = abs.startsWith('/') ? '/' : '', parts = abs.split('/').filter(Boolean), upTo = (k: number) => root + parts.slice(0, k).join('/');
+  let st: fs.Stats | undefined, k = 0;
+  for (let i = 1; i <= parts.length; i++) {
+    const here = upTo(i), s = kept(`lstat:${here}`, (): fs.Stats | undefined => { try { return fs.lstatSync(here, { throwIfNoEntry: false }); } catch { return undefined; } });
+    if (!s) break;
+    st = s; k = i;
   }
+  const at = upTo(k), rest = parts.slice(k);
+  if (rest.length && depth === 0) memo?.set(`exists:${abs}`, false); // the walk already shows it isn't there
+  if (!at) return abs;
+  try {
+    if (st?.isSymbolicLink()) {
+      const t = slash(fs.readlinkSync(at));
+      return realOf(posix.join(isAbs(t) ? t : posix.join(posix.dirname(at), t), ...rest), depth + 1);
+    }
+    return posix.join(slash(fs.realpathSync.native(at)), ...rest);
+  } catch { return abs; }
 }
 /** The path as written and where it really leads (lower-cased), each also relative to home. */
 function forms(abs: string, home: string): string[] {
   const h = fold(slash(home)), hr = fold(realOf(slash(home)));
   const all = new Set([abs, realOf(abs)].map(fold));
-  return [...all].flatMap((a) => [a, relTo(a, h), relTo(a, hr)]);
+  return [...new Set([...all].flatMap((a) => [a, relTo(a, h), relTo(a, hr)]))];
 }
-const hits = (abs: string, home: string, rules: RegExp[]): boolean => forms(abs, home).some((f) => rules.some((re) => re.test(f)));
+const hits = (abs: string, home: string, rules: RegExp[], id = rules.map(String).join()): boolean => kept(`hits:${id}:${home}:${abs}`, () => forms(abs, home).some((f) => rules.some((re) => re.test(f))));
 
-export const isSecretPath = (abs: string, home: string): boolean => hits(abs, home, SECRET);
-export const onPath = (abs: string, home: string): boolean => hits(abs, home, [ON_PATH]);
-export const isPrivatePath = (abs: string, home: string): boolean => hits(abs, home, PRIVATE);
+export const isSecretPath = (abs: string, home: string): boolean => hits(abs, home, SECRET, 'secret');
+export const onPath = (abs: string, home: string): boolean => hits(abs, home, [ON_PATH], 'path');
+export const isPrivatePath = (abs: string, home: string): boolean => hits(abs, home, PRIVATE, 'private');
 /** True when the path (or where it leads) is home or inside it: home may itself sit under /var or /private on macOS. */
 export function inHome(abs: string, home: string): boolean {
   const roots = [slash(home), realOf(slash(home))].map(fold);
   return [abs, realOf(abs)].map(fold).every((a) => roots.some((h) => a === h || a.startsWith(h + '/')));
 }
 export const isNoWritePath = (abs: string, home: string): boolean =>
-  hits(abs, home, [...SECRET, ...NO_WRITE]) || (!inHome(abs, home) && [abs, realOf(abs)].map(fold).some((f) => SYSTEM.test(f)));
+  hits(abs, home, [...SECRET, ...NO_WRITE], 'nowrite') || (!inHome(abs, home) && [abs, realOf(abs)].map(fold).some((f) => SYSTEM.test(f)));
 
 /** Folders that are home itself, a whole disk, or the folder all users live in: too broad to search or remove. */
 export function isBroad(abs: string, home: string): boolean {
@@ -152,11 +177,15 @@ export const READ_ONLY_REASON = 'That folder is read-only evidence, so nothing i
 /** The first secret or private place inside the folder `abs`, following links, if there is one. */
 function secretBelow(abs: string, home: string): string | null {
   const mine = [abs, realOf(abs)].map(fold), homes = [...new Set([slash(home), realOf(slash(home))].map(fold))];
+  // Every folder that holds one of them (home, its parents, ~/.config ...), so most paths are answered by one lookup.
+  const above = kept(`above:${homes.join('|')}`, () => new Set(SECRET_ROOTS.flatMap((r) => homes.flatMap((h) => `${h}/${r}`.split('/').map((_, i, all) => all.slice(0, i + 1).join('/') || '/')))));
+  if (!mine.some((a) => above.has(a))) return null;
   for (const r of SECRET_ROOTS) for (const h of homes) if (mine.some((a) => `${h}/${r}/`.startsWith(a + '/'))) return `~/${r}`;
   return null;
 }
 export interface ReadOpts { recursive?: boolean; cwd?: string }
-export function checkRead(p: string, home: string, { recursive = false, cwd }: ReadOpts = {}): Verdict & { path: string } {
+export const checkRead = (p: string, home: string, { recursive = false, cwd }: ReadOpts = {}): Verdict & { path: string } => kept(`read:${recursive}:${home}:${cwd}:${p}`, () => readCheck(p, home, recursive, cwd));
+function readCheck(p: string, home: string, recursive: boolean, cwd?: string): Verdict & { path: string } {
   const abs = resolvePath(p, home, cwd);
   if (isUnc(abs)) return { ...UNC(p), path: abs };
   if (isSecretPath(abs, home)) return { ...block(`${p} holds passwords or keys, so I never read it.`), path: abs };
@@ -173,7 +202,7 @@ export function checkRead(p: string, home: string, { recursive = false, cwd }: R
  * Package and git folders are skipped (their files aren't the user's keys); links are checked as where they lead.
  */
 export function keyFileBelow(abs: string, home: string, budget: { left: number }, hidden = true): string | null | undefined {
-  try { if (!fs.statSync(abs).isDirectory()) return null; } catch { return null; }
+  if (!isDir(abs)) return null;
   const todo: [string, number][] = [[abs, 0]];
   for (let next = todo.pop(); next; next = todo.pop()) {
     const [dir, depth] = next;
@@ -192,8 +221,12 @@ export function keyFileBelow(abs: string, home: string, budget: { left: number }
 }
 
 export interface WriteOpts { exists?: boolean; own?: string | null; readOnly?: string[]; cwd?: string; notes?: string }
+/** Whether a path is there, and whether it is a folder, once per check. */
+export const onDisk = (p: string): boolean => kept(`exists:${p}`, () => fs.existsSync(p));
+export const isDir = (p: string): boolean => memo?.get(`exists:${p}`) !== false && kept(`dir:${p}`, () => { try { return !!fs.statSync(p, { throwIfNoEntry: false })?.isDirectory(); } catch { return false; } });
 /** The git working tree a path is in, if any: git can bring back what changes there. */
-export function repoRoot(dir: string): string | null {
+export const repoRoot = (dir: string): string | null => kept(`git:${dir}`, () => repoRootDisk(dir));
+function repoRootDisk(dir: string): string | null {
   // Stops at the root, or at a Windows drive letter: posix dirname turns 'C:' into '.', which would be the current folder.
   for (let d = slash(dir); d.includes('/'); d = nodePath.posix.dirname(d)) {
     try { if (fs.existsSync(nodePath.join(d, '.git'))) return d; } catch { /* keep walking */ }
@@ -203,7 +236,8 @@ export function repoRoot(dir: string): string | null {
 }
 
 /** New files inside home (or the temp folder) are fine; overwriting asks, or is the middle tier in a project; protected places never. */
-export function checkWrite(p: string, home: string, { exists = false, own = null, readOnly = [], cwd, notes }: WriteOpts = {}): Verdict & { path: string } {
+export const checkWrite = (p: string, home: string, o: WriteOpts = {}): Verdict & { path: string } => kept(`write:${home}:${JSON.stringify([p, o])}`, () => writeCheck(p, home, o));
+function writeCheck(p: string, home: string, { exists = false, own = null, readOnly = [], cwd, notes }: WriteOpts): Verdict & { path: string } {
   const abs = resolvePath(p, home, cwd);
   if (isUnc(abs)) return { ...UNC(p), path: abs };
   if (inReadOnly(abs, home, readOnly)) return { ...block(READ_ONLY_REASON), path: abs };

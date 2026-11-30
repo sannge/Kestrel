@@ -1,7 +1,7 @@
 // Classifies a shell command line as safe, review (the middle tier), ask or block by looking at every command it would run, every file it
 // would read or write and every folder it moves into. The rules for single programs live in rules.ts.
 import { ask, block, review, safe, worst, type Verdict } from './verdict.ts';
-import { checkRead, checkWrite, inReadOnly, keyFileBelow, READ_ONLY_REASON, resolvePath, slash } from './paths.ts';
+import { checkRead, checkWrite, inReadOnly, keyFileBelow, READ_ONLY_REASON, remembering, resolvePath, slash } from './paths.ts';
 import { isForkBomb, splitCommand, type Part, type Word } from './lexer.ts';
 import { expandGlob } from './glob.ts';
 import { programRule, progName, positionals, isRecursive, pathArgs } from './rules.ts';
@@ -25,7 +25,8 @@ function expandHome(w: Word, home: string, win = false): Word {
   return { ...w, v, vars: /\$[\w{(]|%\w+%|![\w]+!|\{[^{}]*(,|\.\.)[^{}]*\}/.test(v) || (!win && OTHER_TILDE.test(v)) }; // a{b,c} stays unknown
 }
 
-export function classifyCommand(cmd: string, home: string, opts: CommandOpts = {}, depth = 0): Verdict {
+export const classifyCommand = (cmd: string, home: string, opts: CommandOpts = {}, depth = 0): Verdict => remembering(() => classifyLine(cmd, home, opts, depth));
+function classifyLine(cmd: string, home: string, opts: CommandOpts, depth: number): Verdict {
   const text = String(cmd ?? '').trim();
   if (!text) return ask('That command is empty.');
   if (depth > 4) return ask('That command nests shells too deeply to follow.');
