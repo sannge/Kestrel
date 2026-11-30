@@ -108,3 +108,21 @@ test('a model that stops embedding falls back to basic search on every sync path
     m.close();
   } finally { console.error = err; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a search while a sync drops the note it matched skips the gone chunk instead of returning an empty hit', async () => {
+  const dir = tmp(), notes = nodePath.join(dir, 'Notes'), hash = new HashEmbedder(32);
+  let hold: (() => void) | null = null;
+  const slow: Embedder = { id: 'slow-32', dim: 32, embed: async (t) => { if (t[0] === 'oil change') await new Promise<void>((r) => (hold = r)); return hash.embed(t); } };
+  try {
+    fs.mkdirSync(notes, { recursive: true }); fs.writeFileSync(nodePath.join(notes, 'car.md'), 'The Civic needs an oil change.');
+    const m = new Memory({ dbFile: nodePath.join(dir, 'm.db'), notesDir: notes, embedder: slow });
+    await m.sync();
+    const found = m.search('oil change'); // words matched; now waiting on the model
+    fs.rmSync(nodePath.join(notes, 'car.md'));
+    await m.sync(); // the note is dropped from the index meanwhile
+    hold!();
+    const hits = await found;
+    assert.ok(hits.every((h) => typeof h.path === 'string' && typeof h.text === 'string'), JSON.stringify(hits));
+    m.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

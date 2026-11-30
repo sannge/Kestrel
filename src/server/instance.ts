@@ -11,8 +11,10 @@ const fileIn = (dir: string) => nodePath.join(dir, 'instance.json');
 export function writeInstance(dir: string, inst: Instance): () => void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.writeFileSync(fileIn(dir), JSON.stringify(inst), { mode: 0o600 });
-  return () => { try { if ((JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance).pid === inst.pid) fs.rmSync(fileIn(dir)); } catch { /* already gone */ } };
+  return () => forgetInstance(dir, inst);
 }
+/** Removes the instance file only while it still names this launch (its key is new each time), never a newer one. */
+const forgetInstance = (dir: string, inst: Instance) => { try { if ((JSON.parse(fs.readFileSync(fileIn(dir), 'utf8')) as Instance).key === inst.key) fs.rmSync(fileIn(dir)); } catch { /* already gone */ } };
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 /** One writer per data folder: an exclusive lock, taken before the audit log or the server opens, and let go on exit.
@@ -45,7 +47,7 @@ export async function showRunning(dir: string, show = true): Promise<boolean> {
     const r = await fetch(`http://127.0.0.1:${inst.port}/api/show`, { method: 'POST', headers: { 'x-kestrel-launch': inst.key, ...(show ? {} : { 'x-kestrel-ping': '1' }) }, signal: AbortSignal.timeout(2000) });
     return r.ok;
   } catch (e) {
-    if ((e as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED') writeInstance(dir, inst)(); // removes it if it still names that pid
+    if ((e as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED') forgetInstance(dir, inst); // unless a newer launch has written its own meanwhile
     return false;
   }
 }

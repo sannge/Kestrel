@@ -111,7 +111,8 @@ export class Memory {
     if (qv) add((this.db.prepare('select rowid as id from chunks_vec where embedding match ? and k = 50 order by distance').all(vecBlob(qv)) as { id: number }[]).map((r) => r.id));
     const top = [...ranks].sort((a, b) => b[1] - a[1]).slice(0, k);
     const get = this.db.prepare('select path, heading, text, line from chunks where id = ?');
-    return top.map(([id, score]) => ({ ...(get.get(id) as Omit<Hit, 'score'>), score }));
+    // A sync that ran while the model answered may have dropped a chunk the words found: leave it out.
+    return top.flatMap(([id, score]) => { const row = get.get(id) as Omit<Hit, 'score'> | undefined; return row ? [{ ...row, score }] : []; });
   }
 
   /** Saves a fact to today's inbox note and indexes it straight away. */

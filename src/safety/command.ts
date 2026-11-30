@@ -1,15 +1,17 @@
 // Classifies a shell command line as safe, review (the middle tier), ask or block by looking at every command it would run, every file it
 // would read or write and every folder it moves into. The rules for single programs live in rules.ts.
 import { ask, block, review, safe, worst, type Verdict } from './verdict.ts';
-import { checkRead, checkWrite, inReadOnly, READ_ONLY_REASON, resolvePath, slash } from './paths.ts';
+import { checkRead, checkWrite, inReadOnly, keyFileBelow, READ_ONLY_REASON, resolvePath, slash } from './paths.ts';
 import { isForkBomb, splitCommand, type Part, type Word } from './lexer.ts';
 import { expandGlob } from './glob.ts';
 import { programRule, progName, positionals, isRecursive, pathArgs } from './rules.ts';
 import { HIJACK, LOOK, WRAPPERS, WRAPPER_VALUES } from './programs.ts';
+import { CONTENT_READERS, searchOperands, seesHidden } from './reads.ts';
 
-/** cwd null: a folder the outer command moved to that I can't tell. */
-export interface CommandOpts { exists?: (p: string) => boolean; cwd?: string | null; own?: string | null; readOnly?: string[]; win?: boolean }
-export interface Ctx { home: string; opts: CommandOpts; win: boolean; cwd: string | null; depth: number }
+/** cwd null: a folder the outer command moved to that I can't tell. budget: files the whole line may look at on disk (shared with nested shells). */
+export interface CommandOpts { exists?: (p: string) => boolean; cwd?: string | null; own?: string | null; readOnly?: string[]; win?: boolean; budget?: { left: number } }
+export interface Ctx { home: string; opts: CommandOpts & { budget: { left: number } }; win: boolean; cwd: string | null; depth: number }
+const WALK = 20_000;
 
 const FLOW = new Set(['for', 'while', 'until', 'if', 'then', 'else', 'elif', 'do', 'done', 'fi', 'case', 'esac', 'select', 'function', '!', 'in']);
 const SINKS = /^(\/dev\/(null|stdout|stderr|tty)|nul|\$null)$/i;
@@ -31,7 +33,7 @@ export function classifyCommand(cmd: string, home: string, opts: CommandOpts = {
   const win = opts.win ?? /^[a-z]:[\\/]/i.test(home);
   const parts = splitCommand(text, { win });
   if (!parts) return ask("I can't tell where that command's quotes end.");
-  const ctx: Ctx = { home, opts, win, cwd: opts.cwd === null ? null : resolvePath(opts.cwd ?? home, home), depth };
+  const ctx: Ctx = { home, opts: { ...opts, budget: opts.budget ?? { left: WALK } }, win, cwd: opts.cwd === null ? null : resolvePath(opts.cwd ?? home, home), depth };
   return worst(...parts.map((p) => classifyPart(p, ctx)));
 }
 
@@ -44,7 +46,10 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   if (part.subst) out.push(ask('That runs a command inside the command.'));
   let words = part.words.map((w) => expandHome(w, ctx.home, ctx.win));
   while (words[0] && !words[0].quoted && FLOW.has(words[0].v)) { out.push(review('That is a loop or condition: each step is checked.')); words = words.slice(1); }
-  while (words[0] && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push((HIJACK.test(words[0].v) ? ask : review)(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
+  // cmd ends a command's name at , ; or = too (rd=/s=/q=C:\x is rd /s /q C:\x), and has no NAME=value prefix.
+  const h0 = words[0];
+  if (ctx.win && h0 && /[,;=\v\f\xff]/.test(h0.v)) words = [...h0.v.split(/[,;=\v\f\xff]+/).filter(Boolean).map((v) => ({ ...h0, v })), ...words.slice(1)];
+  while (words[0] && !ctx.win && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push((HIJACK.test(words[0].v) ? ask : review)(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
   // Look through wrappers (env, nohup, timeout 5, xargs ...) to the program that really runs.
   while (words[0] && !words[0].vars && !words[0].subst && WRAPPERS.has(progName(words[0].v))) {
     const name = progName(words[0].v);
@@ -101,28 +106,39 @@ function guessWrite(t: Word, ctx: Ctx): Verdict {
   return v.level === 'block' ? v : safe();
 }
 
+/** 'contents': a search that reads every file below, so a key file anywhere in the tree asks; 'visible' skips hidden ones (rg, ag). */
+export type Depth = boolean | 'contents' | 'visible';
+function treeRead(abs: string, ctx: Ctx, recursive: Depth): Verdict {
+  const v = checkRead(abs, ctx.home, { recursive: !!recursive });
+  if (typeof recursive === 'boolean' || v.level !== 'safe') return v;
+  const hit = keyFileBelow(abs, ctx.home, ctx.opts.budget, recursive === 'contents');
+  return hit === null ? v : ask(hit === undefined ? `${abs} has too many files for me to check it for keys first.` : `That reads every file in ${abs}, including ${hit}, which looks like it holds keys or passwords.`);
+}
+
 /** Read check for one path argument, expanding wildcards against the disk. */
-export function readPath(w: Word, ctx: Ctx, recursive: boolean): Verdict {
+export function readPath(w: Word, ctx: Ctx, recursive: Depth): Verdict {
   if (w.vars || w.subst) { const g = checkRead(resolvePath(plain(w.v), ctx.home, ctx.cwd ?? ctx.home), ctx.home); return g.level === 'block' ? g : ask("That uses a path I can't see yet."); }
   const raw = w.v.replace(/^@/, '').replace(/^file:\/\//i, '');
   if (!raw) return safe();
   if (ctx.cwd === null && !/^([/~]|[a-z]:[\\/])/i.test(raw)) return ask("That reads from a folder I can't tell.");
   if (/^[a-z]:(?![\\/])/i.test(raw) && ctx.win && !(ctx.cwd ?? '').toLowerCase().startsWith(raw.slice(0, 2).toLowerCase())) return ask(`${raw} is relative to another drive's folder, which I can't tell.`);
   const abs = resolvePath(raw, ctx.home, ctx.cwd ?? ctx.home);
-  if (!w.glob) return checkRead(abs, ctx.home, { recursive });
+  if (!w.glob) return treeRead(abs, ctx, recursive);
   if (/\[[:=.]/.test(abs)) return ask('That wildcard uses a character class I don\'t expand.');
   if (abs.includes('**')) return worst(checkRead(abs.replace(/\*\*\/?/g, ''), ctx.home), ask('That wildcard reaches into every folder below it.'));
-  const found = expandGlob(abs);
+  const found = expandGlob(abs, undefined, ctx.opts.budget);
   if (found === null) return ask('That wildcard matches too many files to check.');
-  if (!found.length) return worst(checkRead(abs, ctx.home, { recursive }), ask("That wildcard matches nothing I can see, so I can't tell what it reads."));
-  return worst(checkRead(abs.replace(/\/[^/]*[*?[][^/]*$/, ''), ctx.home), ...found.map((f) => checkRead(f, ctx.home, { recursive })));
+  if (!found.length) return worst(checkRead(abs, ctx.home, { recursive: !!recursive }), ask("That wildcard matches nothing I can see, so I can't tell what it reads."));
+  return worst(checkRead(abs.replace(/\/[^/]*[*?[][^/]*$/, ''), ctx.home), ...found.map((f) => treeRead(f, ctx, recursive)));
 }
 
 function argPaths(name: string, args: Word[], ctx: Ctx): Verdict[] {
   const paths = pathArgs(name, args, ctx.win);
   if (!paths) return [];
-  const recursive = isRecursive(name, args);
+  const deep = isRecursive(name, args), recursive: Depth = deep && CONTENT_READERS.has(name) ? (seesHidden(name, args) ? 'contents' : 'visible') : deep;
   const out = paths.map((w) => readPath(expandHome(w, ctx.home, ctx.win), ctx, recursive));
-  if (recursive && !positionals(args, ctx.win).length && ctx.cwd !== null) out.push(checkRead(ctx.cwd, ctx.home, { recursive }));
+  // With no folder named, a search reads the one it runs in (grep -r -e x, rg x).
+  const named = /^(rg|ag|[ef]?grep)$/.test(name) ? searchOperands(name, args) : positionals(args, ctx.win);
+  if (deep && !named.length) out.push(ctx.cwd === null ? ask("That searches a folder I can't tell.") : treeRead(ctx.cwd, ctx, recursive));
   return out;
 }

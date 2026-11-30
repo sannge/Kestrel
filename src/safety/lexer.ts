@@ -40,7 +40,7 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
       if (!win && c === '\\' && '"$`\\'.includes(n)) { w().v += n; i++; continue; }
       if (!win && c === '$') { if (n === '(') w().subst = true; else if (VAR_START.test(n)) w().vars = true; }
       if (!win && c === '`') w().subst = true;
-      if (win && (c === '%' || c === '!')) w().vars = true;
+      if (win && (c === '%' || c === '!' || c === '$' && /[\w{(:]/.test(n))) w().vars = true;
       w().v += c; continue;
     }
     if (c === ' ' || c === '\t' || c === '\r') { endWord(); continue; }
@@ -54,7 +54,7 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
       part.pipeOut = true; endPart(i, { pipeIn: true }); start = i + (n === '&' ? 2 : 1); if (n === '&') i++; continue;
     }
     if (c === '&' && n === '&') { endPart(i); start = i + 2; i++; continue; }
-    if (c === '&' && n !== '>') { part.background = true; endPart(i); start = i + 1; continue; }
+    if (c === '&' && n !== '>') { part.background = !win; endPart(i); start = i + 1; continue; } // cmd's & runs the next command after, not alongside
     if (c === '>' || c === '<' || (c === '&' && n === '>')) {
       if (!win && (n === '(') && c !== '&') { part.subst = true; w().v += c; continue; }
       let op = '';
@@ -72,8 +72,9 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
     }
     if (!win && c === '$') { if (n === '(' || n === "'" || n === '"') w().subst = true; else if (VAR_START.test(n)) w().vars = true; }
     if (c === '`') w().subst = true;
-    if (win && (c === '%' || c === '!')) w().vars = true;
+    if (win && (c === '%' || c === '!' || c === '$' && /[\w{(:]/.test(n))) w().vars = true; // %X% for cmd, $HOME and $env:X once inside PowerShell
     if (win && c === '^') part.escape = true;
+    if (win && !word && /[\u2013\u2014\u2015]/.test(c)) { w().v += '-'; continue; } // PowerShell reads an en or em dash as -
     if (c === '(' || c === ')' || ((c === '{' || c === '}') && !word && /[\s;]|^$/.test(n))) { part.group = true; endWord(); continue; }
     const bw = word as Word | null; // a{b,c} and a{1..3} expand in bash (macOS /bin/sh), so the real names aren't the text
     if (!win && c === '}' && bw && /\{[^{}]*(,|\.\.)[^{}]*$/.test(bw.v)) bw.vars = true;

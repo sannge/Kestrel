@@ -63,12 +63,12 @@ export class Voice {
     for (const p of c?.modelTurn?.parts ?? []) if (p.inlineData?.data) this.#play(unb64(p.inlineData.data));
     if (c?.inputTranscription?.text) this.onHeard(c.inputTranscription.text);
     if (c?.outputTranscription?.text) this.onSaid(c.outputTranscription.text);
-    if (c?.turnComplete) this.onTurnEnd();
+    if (c?.turnComplete) { this.turns = (this.turns ?? 0) + 1; this.onTurnEnd(); }
     if (m.toolCall) {
       this.onState('working');
       const ws = this.ws, functionResponses = [];
       for (const f of m.toolCall.functionCalls ?? []) {
-        const r = await this.api('/api/live/tool', { name: f.name, args: f.args ?? {} }).catch((e) => ({ ok: false, text: e.message }));
+        const r = await this.api('/api/live/tool', { name: f.name, args: f.args ?? {}, turn: this.turns ?? 0 }).catch((e) => ({ ok: false, text: e.message }));
         functionResponses.push({ id: f.id, name: f.name, response: r.ok ? { output: r.text } : { error: r.text } });
       }
       if (this.ws !== ws) return; // stopped (or moved to a new connection) while the tools ran

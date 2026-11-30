@@ -31,6 +31,12 @@ test('a second launch reopens the running window only with the launch key, and q
   writeInstance(dir, { port: closed, pid: process.pid, key: srv.launchKey });
   assert.equal(await showRunning(dir), false, 'a stale file means none is running');
   assert.equal(fs.existsSync(nodePath.join(dir, 'instance.json')), false, 'a file nothing listens behind (a crash, its pid maybe reused) is cleared');
+  // A launch that starts while this one finds the old file refused keeps its own file.
+  writeInstance(dir, { port: closed, pid: 1, key: 'old' });
+  const real = globalThis.fetch, fresh = { port, pid: process.pid, key: srv.launchKey };
+  globalThis.fetch = async () => { writeInstance(dir, fresh); throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+  try { assert.equal(await showRunning(dir), false); } finally { globalThis.fetch = real; }
+  assert.deepEqual(JSON.parse(fs.readFileSync(nodePath.join(dir, 'instance.json'), 'utf8')), fresh, "a newer launch's instance file is not cleared");
   forget(); assert.equal(fs.existsSync(nodePath.join(dir, 'instance.json')), false);
   await new Promise((r) => setTimeout(r, 600)); // a launch with no window ever connected still ends
   assert.ok(idle >= 1);

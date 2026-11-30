@@ -15,7 +15,8 @@ const hash = (prev: string, body: string) => createHash('sha256').update(prev + 
 /** Keeps the log useful without turning it into a copy of the user's files or keys. */
 export function redact(v: unknown, depth = 0): unknown {
   if (typeof v === 'string') { const s = v.replace(SECRET_VALUE, (m, _k, word) => (word ? `${word} [redacted]` : '[redacted]')); return s.length > 300 ? `${s.slice(0, 300)}… (${s.length} chars)` : s; }
-  if (!v || typeof v !== 'object' || depth > 4) return v;
+  if (!v || typeof v !== 'object') return v;
+  if (depth > 4) return '[nested]'; // deeper than this is neither read for keys nor kept
   if (Array.isArray(v)) return v.slice(0, 50).map((x) => redact(x, depth + 1));
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRETISH.test(k) ? '[redacted]' : redact(x, depth + 1)]));
 }

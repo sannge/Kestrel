@@ -1,5 +1,5 @@
 // run_command: classified before it runs, run without the user's API keys in its environment, cut off on time.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { z } from 'zod';
 import { classifyCommand } from '../safety/index.ts';
@@ -11,7 +11,7 @@ const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|SESSION)
 export const cleanEnv = (env: NodeJS.ProcessEnv) => Object.fromEntries(Object.entries(env).filter(([k]) => !SECRET_ENV.test(k)));
 /** Commands still running, so none outlives Kestrel: in its own process group, a command no longer dies with Kestrel's terminal. */
 const live = new Map<number, boolean>();
-process.on('exit', () => { for (const [pid, win] of live) killTree(pid, win); });
+process.on('exit', () => { for (const [pid, win] of live) killTree(pid, win, true); });
 const opts = (ctx: ToolCtx) => ({ exists: fs.existsSync, cwd: ctx.cwd, own: ctx.own, readOnly: ctx.readOnly, win: ctx.win });
 
 export const runCommand = defineTool({
@@ -33,7 +33,8 @@ export const runCommand = defineTool({
     child.stdout.on('data', add); child.stderr.on('data', add);
     child.on('error', (e) => { done(); resolve(`Could not run it: ${e.message}`); });
     // Something left running in the background can hold the output open; stop reading a second after the shell exits.
-    child.on('exit', () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 1000).unref());
+    // On Windows a pid is free again as soon as its process ends, so the exit hook must not hold on to it.
+    child.on('exit', () => { if (ctx.win && child.pid) live.delete(child.pid); setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 1000).unref(); });
     child.on('close', (code, sig) => {
       done(); ctx.taint.markPrivate('command output');
       resolve(`${clip(out.trim()) || '(no output)'}\n[exit ${why || (sig ? `killed by ${sig}` : code)}]`);
@@ -41,8 +42,10 @@ export const runCommand = defineTool({
   }),
 });
 
-/** Stops a process and everything it started: its group on macOS/Linux, its tree on Windows. */
-function killTree(pid: number | undefined, win: boolean) {
+/** Stops a process and everything it started: its group on macOS/Linux, its tree on Windows. `sync` while Kestrel exits:
+ *  Windows ends a child that isn't detached (taskkill too) with its parent, so taskkill must finish first. */
+function killTree(pid: number | undefined, win: boolean, sync = false) {
   if (!pid) return;
-  try { if (win) spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' }).on('error', () => {}); else process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+  const args = ['/T', '/F', '/PID', String(pid)], o = { windowsHide: true, stdio: 'ignore' } as const;
+  try { if (!win) process.kill(-pid, 'SIGKILL'); else if (sync) spawnSync('taskkill', args, { ...o, timeout: 5000 }); else spawn('taskkill', args, o).on('error', () => {}); } catch { /* already gone */ }
 }

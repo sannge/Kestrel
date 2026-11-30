@@ -135,7 +135,7 @@ export class App {
     }
   }
   /** Voice mode's tool calls: Stop and New chat end them, as they end a typed turn. */
-  live: { session: Session; stop: AbortController } | null = null;
+  live: { session: Session; stop: AbortController; turn?: number } | null = null;
   stop() { this.#turn?.abort(); this.live?.stop.abort(); this.live = null; this.session.approvals.cancelAll(); }
   /** A new chat: the brains forget, and the taint starts clean because nothing is in the conversation any more. */
   reset() { this.stop(); for (const b of this.#brains.values()) b.reset(); this.session = this.#newSession(); this.history = []; this.#saved = null; forgetChat(this.#chatFile); this.emit({ type: 'taint', private: [], untrusted: [] }); }

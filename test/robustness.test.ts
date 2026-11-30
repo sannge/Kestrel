@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { App } from '../src/core/app.ts';
-import { Audit, verify } from '../src/audit/log.ts';
+import { Audit, redact, verify } from '../src/audit/log.ts';
 import { cleanNotesDir, loadSettings, saveSettings } from '../src/config/dirs.ts';
 
 const tmp = () => fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-rb-'));
@@ -108,5 +108,7 @@ test('keys and tokens inside a logged value are redacted from the audit log', ()
   const text = fs.readFileSync(file, 'utf8');
   assert.ok(!text.includes(key) && !text.includes('ghx.abcdefghijklmnopqrstu'), text);
   assert.match(text, /Bearer \[redacted\]/); assert.deepEqual(verify(file), { ok: true, lines: 2 });
+  const deep = JSON.stringify(redact({ args: { a: { b: { c: { d: { api_key: key, note: `Bearer ${key}` } } } } } }));
+  assert.ok(!deep.includes(key), `a key nested deep in a tool server's arguments is not logged: ${deep}`);
   fs.rmSync(dir, { recursive: true });
 });

@@ -23,7 +23,7 @@ const announce = (text) => { $('#sr').textContent = ''; requestAnimationFrame(()
 const toast = (text) => { const t = el('button', 'toast', text); t.title = 'Dismiss'; t.onclick = () => t.remove(); $('#toasts').append(t); setTimeout(() => t.matches(':hover, :focus') || t.remove(), 8000); };
 const log = $('#log'), input = $('#input'), hello = $('#hello');
 const openSettings = () => $('#open-settings').click();
-let state = null, bot = null, botText = '', frame = 0, heard = null, restored = false, missed = null;
+let state = null, bot = null, botText = '', frame = 0, heard = null, restored = false, missed = null, seen = 0;
 const steps = new Map();
 
 const scroll = () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight; };
@@ -114,12 +114,12 @@ function onEvent(e) {
 /** After a restart (or a reload), the chat so far comes back as it was. */
 async function restore() {
   restored = true; if (log.querySelector('.msg, .ask')) return false;
-  const lines = await api('/api/history').catch(() => null); if (!lines) return false;
-  lines.forEach((l, k) => { if (l.who === 'user') say('user', l.text); else { botBubble(); botText = l.text; if (state?.running && k === lines.length - 1) render(); else endBot(true); } }); // a reply still going stays open
+  const h = await api('/api/history').catch(() => null); if (!h) return false;
+  seen = h.texts; h.lines.forEach((l, k) => { if (l.who === 'user') say('user', l.text); else { botBubble(); botText = l.text; if (state?.running && k === h.lines.length - 1) render(); else endBot(true); } }); // a reply still going stays open
   log.scrollTop = log.scrollHeight; return true;
 }
-/** Events that came while connecting, after the chat so far; text streamed meanwhile is in that history already. */
-function drain(shown) { const m = missed ?? []; missed = null; for (const e of m) if (!shown || e.type !== 'text') onEvent(e); }
+/** Events that came while connecting, after the chat so far; text the history already holds is skipped, newer text is not. */
+function drain(shown) { const m = missed ?? []; missed = null; for (const e of m) if (!shown || e.type !== 'text' || e.n > seen) onEvent(e); }
 async function refresh() {
   state = await api('/api/state');
   const shown = !restored && await restore();

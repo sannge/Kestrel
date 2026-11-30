@@ -52,7 +52,8 @@ export async function fetchUpdate(asset: string, dir: string, current = VERSION,
   const file = nodePath.join(dir, asset), part = `${file}.part`, res = await get(a.browser_download_url, 1_800_000);
   let n = 0;
   const cap = async function* (src: AsyncIterable<Buffer>) { for await (const c of src) { if ((n += c.length) > a.size) throw new Error(`${asset} is bigger than GitHub said.`); yield c; } };
-  try { await pipeline(Readable.fromWeb(res.body as ReadableStream), cap, fs.createWriteStream(part, { mode: 0o600 })); } catch (e) { fs.rmSync(part, { force: true }); throw e; }
+  const out = fs.createWriteStream(part, { mode: 0o600 }); // On a failure, wait for it to close: it may still be opening, and would make the file after we remove it.
+  try { await pipeline(Readable.fromWeb(res.body as ReadableStream), cap, out); } catch (e) { if (!out.closed) await new Promise<void>((r) => out.once('close', () => r())); fs.rmSync(part, { force: true }); throw e; }
   if ((await sha256(part)) !== want) { fs.rmSync(part, { force: true }); throw new Error(`${asset} from ${rel.tag_name} did not match its checksum, so it was thrown away.`); }
   fs.renameSync(part, file);
   return { version: rel.tag_name.replace(/^v/i, ''), file, sha: want };

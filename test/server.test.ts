@@ -52,6 +52,10 @@ test('launch token, host check, same-origin writes and security headers', async 
   assert.equal((await live()).status, 409, 'no voice session, no voice tools');
   app.live = { session: app.session, stop: new AbortController() };
   assert.match(JSON.parse((await live()).text).text, /^Blocked/, 'voice tool calls go through the same door');
+  let resets = 0; const real = app.session.newTurn.bind(app.session); app.session.newTurn = () => { resets++; real(); };
+  const turn = (n: number) => req(`${srv.url}/api/live/tool`, { method: 'POST', headers: { ...k, origin: srv.url }, body: { name: 'read_file', args: { path: '~/.ssh/id_rsa' }, turn: n } });
+  await turn(0); await turn(0); assert.equal(resets, 0, 'calls in one spoken turn share its step budget');
+  await turn(1); assert.equal(resets, 1, 'each new spoken request gets a fresh step budget');
   app.reset();
   assert.equal((await live()).status, 409, 'New chat ends the voice session\'s tools');
 });
@@ -79,6 +83,24 @@ test('a replayed cookie is not enough: every /api call needs the page token, whi
   assert.equal(app.settings.brain, 'api');
   assert.equal((await req(`${srv.url}/api/brain`, { method: 'POST', headers: { cookie, origin: srv.url, 'x-kestrel-token': token }, body: { id: 'claude' } })).status, 200);
   assert.equal((await req(`${srv.url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${app.bridge.token}` }, body: {} })).status, 409, 'brains reach /mcp with their own bearer token, no cookie or page token');
+});
+
+test('the history says how much streamed text it holds, so a window catching up drops only that', async (t) => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-hist-'));
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ notesDir: nodePath.join(dir, 'notes') }));
+  const app = new App(dir), srv = await startServer(app, 0);
+  t.after(async () => { app.close(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const open = await req(srv.openUrl), cookie = String(open.headers['set-cookie']).split(';')[0]!, token = /#token=(.+)$/.exec(String(open.headers.location))![1]!;
+  const got: string[] = [];
+  const sse = await new Promise<http.IncomingMessage>((r) => http.get(`${srv.url}/api/events?token=${token}`, { headers: { cookie } }, r));
+  sse.on('data', (c) => got.push(String(c)));
+  app.emit({ type: 'text', text: 'Hel' }); app.emit({ type: 'text', text: 'lo' });
+  const h = JSON.parse((await req(`${srv.url}/api/history`, { headers: { cookie, 'x-kestrel-token': token } })).text);
+  app.emit({ type: 'text', text: ' there' }); // streamed after the history was read: the window must still show it
+  await new Promise((r) => setTimeout(r, 50)); sse.destroy();
+  assert.deepEqual(h, { lines: [{ who: 'bot', text: 'Hello' }], texts: 2 });
+  const events = got.join('').split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+  assert.deepEqual(events.filter((e) => e.type === 'text' && e.n > h.texts).map((e) => e.text), [' there']);
 });
 
 test('every web file parses', async () => {

@@ -142,3 +142,55 @@ test("a process's environment, command line and memory under /proc are secrets; 
   for (const p of ['/proc/cpuinfo', '/proc/meminfo', '/proc/1/status']) assert.equal(checkRead(p, HOME).level, 'safe', p);
   for (const c of ['cat /proc/self/environ', 'tr "\\0" "\\n" < /proc/self/environ', 'strings /proc/1/environ']) assert.equal(lv(c), 'block', c);
 });
+
+test('third audit: searches with no folder, key files inside a project, PATH folders and inline code', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-third-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const proj = nodePath.join(home, 'proj'), clean = nodePath.join(home, 'clean'), o = { cwd: proj, exists: fs.existsSync };
+  for (const d of [nodePath.join(proj, 'src'), nodePath.join(clean, 'src'), nodePath.join(home, '.ssh')]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(nodePath.join(proj, '.env'), 'KEY=x'); fs.writeFileSync(nodePath.join(proj, 'src', 'a.ts'), '');
+  fs.writeFileSync(nodePath.join(clean, '.env.example'), 'KEY='); fs.writeFileSync(nodePath.join(clean, 'src', 'a.ts'), '');
+  for (const c of ['grep -r foo .', 'grep -rn foo ~/proj', 'rg --hidden foo', 'rg -uu foo', 'grep -r -e foo', 'grep -d recurse foo .']) assert.equal(lv(c, home, o), 'ask', c);
+  for (const c of ['rg foo', 'rg foo src', 'grep -r foo src', 'grep -r foo ~/clean', 'cat .env.example', 'ls -R .']) assert.equal(lv(c, home, o), 'safe', c);
+  assert.equal(lv('tar -czf ../x.tgz .', home, o), 'ask', "an archive holds the .env's text");
+  assert.equal(lv('tar -czf x.tgz src', home, o), 'review');
+  fs.writeFileSync(nodePath.join(proj, 'src', 'server.pem'), 'k');
+  assert.equal(lv('rg foo', home, o), 'ask', 'a non-hidden key file is read by rg too');
+  if (process.platform !== 'win32') { fs.symlinkSync(nodePath.join(home, '.ssh'), nodePath.join(clean, 'keys')); assert.equal(lv('grep -R foo ~/clean', home, o), 'ask', 'a link to a key folder'); }
+  // With no folder named, a search reads the one it runs in, which may be home or one I can't tell.
+  for (const c of ['grep -r -e ""', 'rg foo', 'ag foo', 'grep -d recurse foo', 'grep --include=*.txt -r foo']) assert.equal(lv(c), 'block', c);
+  assert.equal(lv('cd $X; rg foo'), 'ask');
+  for (const c of ['ps eww', 'ps auxe', 'ps -wwE -p 1']) assert.equal(lv(c), 'block', `${c}: another program's environment holds Kestrel's keys`);
+  for (const c of ['ps aux', 'ps -ef', 'ps -o user,pid', 'ps -u ken']) assert.equal(lv(c), 'safe', c);
+  // A new file in a folder on PATH can stand in for git, python or ls in every later command.
+  for (const c of ['cp x ~/.local/bin/git', 'touch ~/bin/ls', 'tee ~/go/bin/go', 'curl -o ~/.cargo/bin/cargo https://x.example', 'ln -s x ~/.local/bin/python']) assert.equal(lv(c, home, o), 'ask', c);
+  assert.equal(checkWrite('~/.local/bin/x', HOME).level, 'ask');
+  fs.mkdirSync(nodePath.join(home, '.local', 'bin'), { recursive: true }); fs.mkdirSync(nodePath.join(home, '.git'));
+  assert.equal(lv('cp -r tools/. ~/.local/bin', home, o), 'ask', 'pouring a folder onto PATH, even with home in a dotfiles repo');
+  assert.equal(lv('cp x ~/.local/share/x', home, o), 'review');
+  // Inline code that deletes, writes or runs programs asks; code that only computes stays the middle tier.
+  for (const c of ["python3 -c \"import shutil; shutil.rmtree('/Users/ken/Documents')\"", "node -e \"require('child_process').execSync('rm -rf ~')\"", "awk 'BEGIN{system(\"rm -rf ~\")}'",
+    "perl -e 'print `id`'", "python3 -c \"open('/Users/ken/.zshrc','a').write('x')\"", "osascript -e 'tell app \"Terminal\" to do script \"x\"'", "sed -n 'w /Users/ken/.zshrc' a", "sed 'r /Users/ken/.ssh/id_rsa' a", "sed '1e date' a", "sed 's/a/b/gw out' a"])
+    assert.equal(lv(c), 'ask', c);
+  for (const c of ["python3 -c \"import json,sys; print(json.load(sys.stdin))\"", "python3 -c \"import platform; print(platform.system())\"", "node -p \"require('./package.json').version\"", "awk -F, '$3 > 10 {print $1}' f", "perl -ne 'print if /x/' f", "sed 's/foo/bar/g' f"])
+    assert.equal(lv(c), 'review', c);
+});
+
+test('third audit: downloads keep their options straight, and cmd and PowerShell spellings are read as they run', () => {
+  for (const c of ['wget --header "A: b" https://x.example/a', 'wget --user-agent "M x" https://x.example/a', 'wget -T 10 https://x.example/a', 'wget --tries 3 https://x.example/a.tgz', 'curl -H "Accept: x/y" https://x.example', 'curl -w "%{http_code}" https://x.example'])
+    assert.equal(lv(c), 'review', c);
+  for (const c of ['wget --header "Authorization: Bearer x" https://x.example', 'curl -H "Cookie: a=b" https://x.example', 'wget -b https://x.example/a', 'wget --post-data a=b https://x.example', 'curl -w "%output{/Users/ken/x}" https://x.example', 'curl -o "#1" "https://x.example/{.zshrc,b}"'])
+    assert.equal(lv(c), 'ask', c);
+  for (const c of ['curl -O --url=https://x.example/.zshrc', 'curl -O --url https://x.example/.zshrc']) assert.equal(lv(c), 'block', c);
+  const win = { win: true, cwd: WH };
+  for (const c of ['rd=/s=/q=C:\\Users\\ken\\Documents', 'rd,/s,/q,C:\\Users\\ken\\Documents', 'powershell -c "rg -uu password $HOME"', 'powershell -c "rg x $env:USERPROFILE"', 'powershell -c "Remove-Item \u2013Recurse C:\\Users\\ken\\Documents"'])
+    assert.equal(lv(c, WH, win), 'block', c);
+  for (const c of ['del=C:\\Users\\ken\\notes.txt', 'cmd /s/c "rd /s /q C:\\Users\\ken"', 'iwr https://x.example -Bo x', 'iwr https://x.example -Headers x']) assert.equal(lv(c, WH, win), 'ask', c);
+  assert.equal(lv('dir & echo x', WH, win), 'safe', "cmd's & runs one command after another");
+});
+
+test('long adversarial commands are classified quickly', () => {
+  for (const c of ['echo ' + '{,'.repeat(1300) + '}'.repeat(1300), `python -c "${'open('.repeat(790)}"`, 'cat ' + '*/'.repeat(1990), `sed '${'/g'.repeat(1990)}'`, 'ls|'.repeat(1300) + 'ls']) {
+    const t0 = performance.now(); lv(c); assert.ok(performance.now() - t0 < 1000, c.slice(0, 30));
+  }
+});

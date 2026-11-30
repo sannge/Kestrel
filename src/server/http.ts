@@ -41,7 +41,9 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
   const watch = (ms = idleMs) => { clearTimeout(idle); if (!clients.size && opts.onIdle) idle = setTimeout(() => !clients.size && opts.onIdle!(), ms); };
   watch(idleMs * 8);
   let talk = false; // the talk key with no window open: open one, and start voice once it connects
-  app.on((e) => { if (!clients.size && (e.type === 'talk' || e.type === 'approval')) { talk ||= e.type === 'talk'; opts.show?.(); } const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
+  // Text events are numbered, and the history reply says how many it holds: a window catching up skips only those.
+  let texts = 0;
+  app.on((e) => { if (!clients.size && (e.type === 'talk' || e.type === 'approval')) { talk ||= e.type === 'talk'; opts.show?.(); } const line = `data: ${JSON.stringify(e.type === 'text' ? { ...e, n: ++texts } : e)}\n\n`; for (const c of clients) if (!c.writableEnded) c.write(line); });
   let origin = '';
 
   const server = http.createServer(async (req, res) => {
@@ -71,7 +73,7 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         clients.add(res); watch(); req.on('close', () => { clients.delete(res); watch(); }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, state(app));
-      if (req.method === 'GET' && url.pathname === '/api/history') return send(200, app.history.slice(-200));
+      if (req.method === 'GET' && url.pathname === '/api/history') return send(200, { lines: app.history.slice(-200), texts });
       if (req.method === 'GET' && url.pathname === '/api/screen') return send(200, { access: await app.screenStatus(), buddy: app.settings.buddy, openAtLogin: openAtLogin() });
       if (req.method === 'GET' && url.pathname === '/api/memory') { await app.syncMemory(); return send(200, await app.memory.search(url.searchParams.get('q') ?? '', 8)); }
       if (req.method !== 'POST' || req.headers.origin !== origin) return send(405, { error: 'not allowed' });
@@ -117,6 +119,8 @@ export async function startServer(app: App, port = app.settings.port, opts: Serv
         case '/api/live/tool': { // only for the chat voice mode was started in, and only until Stop or New chat
           const live = app.live;
           if (!live || live.session !== app.session) return send(409, { error: 'Voice mode was stopped. Start it again.' });
+          // Each spoken request gets its own step budget, as a typed message does (the page counts the model's finished turns).
+          if (Number.isSafeInteger(b.turn) && b.turn !== live.turn) { if (live.turn !== undefined && !app.running) live.session.newTurn(); live.turn = b.turn; }
           { const { ok, text } = await live.session.call(String(b.name), b.args ?? {}, live.stop.signal); return send(200, { ok, text }); }
         }
         default: return send(404, { error: 'not found' });

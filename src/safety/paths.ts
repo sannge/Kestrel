@@ -17,7 +17,7 @@ const SECRET = [
   /(^|\/)\.(netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)$/, /(^|\/)\.config\/(gh|gcloud|op|anthropic|hub)(\/|$)/,
   /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.[a-z]+$/,
   /(^|\/)jarvis\/data\/secrets\.json$/, /(^|\/)library\/(keychains|cookies)(\/|$)/, /\/(cookies|login data|web data)(-journal)?$/,
-  /(^|\/)\.env(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
+  /(^|\/)\.env(?!\.(example|sample|template)$)(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
   /(^|\/)\.(bash|zsh|fish|python|node_repl|psql|mysql)_history$/, /(^|\/)\.zsh_sessions(\/|$)/, /(^|\/)consolehost_history\.txt$/,
   /(^|\/)appdata\/(roaming\/microsoft\/(credentials|protect|crypto|systemcertificates)|local\/microsoft\/credentials)(\/|$)/,
   /\/(user data|profiles)\/.*\/(cookies|login data|logins\.json|key4\.db)$/, /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/,
@@ -41,6 +41,8 @@ const NO_WRITE = [
   /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)jarvis\/(skills|data)(\/|$)/, /(^|\/)(library\/application support|appdata\/roaming|\.local\/share|\.config)\/kestrel(\/|$)/, /(^|\/)appdata\/local\/programs(\/|$)/, /(^|\/)crontab$/, /\/site-packages\/[^/]*\.pth$/, /\/start menu\/programs\/startup(\/|$)/,
   /(^|\/)documents\/(windows)?powershell\/.*profile\.ps1$/, /^[a-z]:\/(windows|program files( \(x86\))?|programdata)(\/|$)/,
 ];
+/** Folders on PATH under home: a new file there can stand in for a real program (git, python, ls) in every later command. */
+const ON_PATH = /^(\.local\/bin|bin|go\/bin|\.cargo\/bin|\.npm-global\/bin|\.bun\/bin|\.deno\/bin|\.volta\/bin|\.yarn\/bin|\.pyenv\/shims|\.rbenv\/shims|\.asdf\/shims|\.dotnet\/tools|scoop\/shims|appdata\/local\/microsoft\/windowsapps|appdata\/roaming\/npm)\/[^/]+$/;
 /** Where the secrets and private data above live under home: reading all of a folder above one of these reaches it. */
 const SECRET_ROOTS = [
   '.ssh', '.gnupg', '.aws', '.azure', '.pki', '.password-store', '.tauri', '.gg', '.kube/config', '.docker/config.json', '.netrc', '.npmrc',
@@ -107,6 +109,7 @@ function forms(abs: string, home: string): string[] {
 const hits = (abs: string, home: string, rules: RegExp[]): boolean => forms(abs, home).some((f) => rules.some((re) => re.test(f)));
 
 export const isSecretPath = (abs: string, home: string): boolean => hits(abs, home, SECRET);
+export const onPath = (abs: string, home: string): boolean => hits(abs, home, [ON_PATH]);
 export const isPrivatePath = (abs: string, home: string): boolean => hits(abs, home, PRIVATE);
 /** True when the path (or where it leads) is home or inside it: home may itself sit under /var or /private on macOS. */
 export function inHome(abs: string, home: string): boolean {
@@ -152,6 +155,30 @@ export function checkRead(p: string, home: string, { recursive = false, cwd }: R
   return { ...safe(), path: abs };
 }
 
+/**
+ * A key or password file somewhere under the folder `abs` (a project's .env, a .pem, an id_rsa), found by a walk that
+ * spends `budget` (entries looked at, shared by the whole command). null: none; undefined: too many files to tell.
+ * Package and git folders are skipped (their files aren't the user's keys); links are checked as where they lead.
+ */
+export function keyFileBelow(abs: string, home: string, budget: { left: number }, hidden = true): string | null | undefined {
+  try { if (!fs.statSync(abs).isDirectory()) return null; } catch { return null; }
+  const todo: [string, number][] = [[abs, 0]];
+  for (let next = todo.pop(); next; next = todo.pop()) {
+    const [dir, depth] = next;
+    let ents: fs.Dirent[] = [];
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      if (--budget.left < 0) return undefined;
+      if (!hidden && e.name.startsWith('.')) continue;
+      const p = posix.join(slash(dir), e.name), f = fold(trimWin(p));
+      if (SECRET.some((re) => re.test(f)) || PRIVATE.some((re) => re.test(f))) return p;
+      if (e.isSymbolicLink()) { if ((budget.left -= 50) < 0) return undefined; if (checkRead(p, home, { recursive: true }).level !== 'safe') return p; continue; }
+      if (e.isDirectory() && !/^(node_modules|\.git)$/i.test(e.name)) { if (depth >= 16) return undefined; todo.push([p, depth + 1]); }
+    }
+  }
+  return null;
+}
+
 export interface WriteOpts { exists?: boolean; own?: string | null; readOnly?: string[]; cwd?: string; notes?: string }
 /** The git working tree a path is in, if any: git can bring back what changes there. */
 export function repoRoot(dir: string): string | null {
@@ -171,6 +198,7 @@ export function checkWrite(p: string, home: string, { exists = false, own = null
   if (isNoWritePath(abs, home)) return { ...block(`${p} is protected (keys, settings, startup files or an app), so I won't write to it.`), path: abs };
   const tmp = (a: string) => /^\/(private\/)?tmp\//.test(a);
   if (!(inHome(abs, home) && fold(abs) !== fold(slash(home))) && ![abs, realOf(abs)].map(fold).every(tmp)) return { ...block(`I only write inside your home folder, not ${p}.`), path: abs };
+  if (onPath(abs, home)) return { ...ask(`${p} is in a folder on your PATH, where a new file can stand in for a real program.`), path: abs };
   if (exists && own) {
     const o = resolvePath(own, home), mine = [o, realOf(o)].map(fold);
     if ([abs, realOf(abs)].map(fold).every((a) => mine.some((d) => a === d || a.startsWith(d + '/')))) return { ...safe(), path: abs };

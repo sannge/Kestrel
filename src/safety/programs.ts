@@ -76,9 +76,6 @@ export const SUB_LOOK: Record<string, Set<string>> = {
 };
 /** Network programs that only download, and the flags that make them send data instead. */
 export const FETCHERS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'irm', 'invoke-restmethod']);
-/** Short options match with their value joined on (`-d@file`); PowerShell's are matched in any case. */
-export const UPLOAD = /^(-[dFTXubH].*|--(data(-\w+)?|form(-string)?|json|upload-file|request|post-(data|file)|user|cookie|header)(=.*)?|@.*)$/;
-export const PS_UPLOAD = /^-(body|infile|method)$/i;
 /** Package managers: installing or removing software always asks. */
 export const INSTALLERS = new Set(['apt', 'apt-get', 'dnf', 'yum', 'pacman', 'zypper', 'snap', 'flatpak', 'winget', 'choco', 'scoop', 'port', 'gem', 'cargo', 'go', 'uv', 'conda', 'mas', 'softwareupdate', 'bun', 'deno', 'pipx']);
 export const INSTALL = /^(install|i|in|add|uninstall|remove|rm|un|upgrade|update|up|ci|link|unlink|publish|tap|untap|reinstall|global|dlx|get)$/i;

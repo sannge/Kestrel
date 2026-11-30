@@ -19,9 +19,10 @@ function toRegex(seg: string, caseless: boolean): RegExp {
 
 /**
  * The paths an absolute, forward-slash pattern matches. `null` means too many to check (or `**`, which reaches
- * everywhere): the caller should ask. Like the shell, `*` only matches a leading dot when the pattern starts with one.
+ * everywhere, or more names than `budget` lets it look at): the caller should ask. Like the shell, `*` only matches a
+ * leading dot when the pattern starts with one.
  */
-export function expandGlob(pattern: string, caseless = process.platform !== 'linux'): string[] | null {
+export function expandGlob(pattern: string, caseless = process.platform !== 'linux', budget = { left: Infinity }): string[] | null {
   if (pattern.includes('**')) return null;
   const segs = pattern.split('/');
   let found = [segs[0] === '' ? '/' : (segs[0] as string) + '/'];
@@ -32,6 +33,7 @@ export function expandGlob(pattern: string, caseless = process.platform !== 'lin
     for (const dir of found) {
       let names: string[] = [];
       try { names = fs.readdirSync(dir); } catch { continue; }
+      if ((budget.left -= names.length) < 0) return null;
       for (const n of names) if (re.test(n) && (seg.startsWith('.') || !n.startsWith('.'))) next.push(posix.join(dir, n));
       if (next.length > MAX) return null;
     }
