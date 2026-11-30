@@ -13,15 +13,16 @@ const trimWin = (p: string): string => p.replace(/[. ]+(?=\/|$)/g, (m, i: number
 
 /** Secrets: keys, tokens, passwords, cookies, keychains, shell history and AI-subscription logins. Never read. */
 const SECRET = [
-  /(^|\/)\.(ssh|gnupg|aws|azure|pki|password-store|tauri|gg)(\/|$)/, /(^|\/)\.kube\/config$/, /(^|\/)\.docker\/config\.json$/,
-  /(^|\/)\.(netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)$/, /(^|\/)\.config\/(gh|gcloud|op|anthropic|hub)(\/|$)/,
-  /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.[a-z]+$/,
-  /(^|\/)jarvis\/data\/secrets\.json$/, /(^|\/)library\/(keychains|cookies)(\/|$)/, /\/(cookies|login data|web data)(-journal)?$/,
-  /(^|\/)\.env(?!\.(example|sample|template)$)(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
+  /(^|\/)\.(ssh|gnupg|aws|azure|pki|password-store|tauri|gg|oci)(\/|$)/, /(^|\/)\.kube\/config$/, /(^|\/)\.docker\/config\.json$/,
+  /(^|\/)\.(netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)$/, /(^|\/)\.config\/(gh|gcloud|op|anthropic|hub|rclone|github-copilot)(\/|$)/,
+  /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.[\w.-]+$/,
+  /(^|\/)jarvis\/data\/secrets\.json$/, /(^|\/)library\/(keychains|cookies)(\/|$)/, /\/(cookies|login data( for account)?|web data|local state)(-journal)?$/,
+  /(^|\/)\.env(?!\.(example|sample|template)$)(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn|ppk)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
   /(^|\/)\.(bash|zsh|fish|python|node_repl|psql|mysql)_history$/, /(^|\/)\.zsh_sessions(\/|$)/, /(^|\/)consolehost_history\.txt$/,
   /(^|\/)appdata\/(roaming\/microsoft\/(credentials|protect|crypto|systemcertificates)|local\/microsoft\/credentials)(\/|$)/,
-  /\/(user data|profiles)\/.*\/(cookies|login data|logins\.json|key4\.db)$/, /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/,
-  /(^|\/)\.mozilla\/.*\/(cookies\.sqlite|logins\.json|key4\.db|cert9\.db)$/,
+  /\/(user data|profiles)\/.*\/(cookies(\.sqlite)?|login data|logins\.json|key4\.db)$/, /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/,
+  /(^|\/)\.(mozilla|thunderbird)\/.*\/(cookies\.sqlite|logins\.json|key4\.db|cert9\.db)$/,
+  /(^|\/)(\.cargo\/credentials(\.toml)?|\.gem\/credentials|\.terraform\.d\/credentials\.tfrc\.json|\.vault-token|\.s3cfg|\.gemini\/oauth_creds\.json|(\.cache\/|\.)huggingface\/token|\.local\/share\/fish\/fish_history)$/,
   // A process's environment, command line and memory hold Kestrel's own keys (and other programs'): /proc/self/environ, /proc/123/mem ...
   /^\/proc\/[^/]+\/(task\/[^/]+\/)?(environ|cmdline|mem|maps|fd)(\/|$)/, /^\/proc\/(self|thread-self)(\/|$)/,
 ];
@@ -53,7 +54,8 @@ const SECRET_ROOTS = [
   'library/calendars', 'library/photos', 'library/accounts', 'library/application support/com.apple.tcc', 'library/application support/kestrel',
   'library/application support/google/chrome', 'library/application support/firefox', 'pictures/photos library.photoslibrary', 'music/music',
   'appdata/roaming/microsoft', 'appdata/local/microsoft/credentials', 'appdata/local/packages', 'appdata/local/google/chrome', 'appdata/roaming/kestrel',
-  'appdata/roaming/mozilla', 'jarvis/data',
+  'appdata/roaming/mozilla', 'jarvis/data', '.oci', '.config/rclone', '.config/github-copilot', '.cargo/credentials', '.cargo/credentials.toml', '.gem/credentials',
+  '.terraform.d/credentials.tfrc.json', '.vault-token', '.s3cfg', '.gemini/oauth_creds.json', '.cache/huggingface/token', '.local/share/fish/fish_history', '.thunderbird',
 ];
 /** Startup files and settings folders under home: copying a whole folder over one of their parents could replace them. */
 const NO_WRITE_ROOTS = ['.zshrc', '.zshenv', '.zprofile', '.bashrc', '.bash_profile', '.profile', '.gitconfig', '.vimrc', '.ssh', '.claude', '.codex', '.config/autostart',

@@ -11,7 +11,7 @@ import { HashEmbedder } from '../src/memory/embed.ts';
 import { TOOLS, type Tool } from '../src/tools/index.ts';
 import { systemPrompt } from '../src/brains/brain.ts';
 import http from 'node:http';
-import { get, parseResults } from '../src/tools/web.ts';
+import { get, htmlToText, parseResults } from '../src/tools/web.ts';
 import { ToolServers, toZod, uniqueNames, withSecrets, wrapTool } from '../src/tools/servers.ts';
 
 function setup(t: { after: (f: () => void | Promise<void>) => void }, answer = true, extra: Tool[] = []) {
@@ -82,6 +82,14 @@ test('web_search reads the real links out of the results page', () => {
   const html = '<div><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&amp;rut=x">Example &amp; <b>Co</b></a>'
     + '<a class="result__snippet" href="#">The <b>best</b> page</a></div><a class="result__a" href="javascript:alert(1)">bad</a>';
   assert.deepEqual(parseResults(html), [{ title: 'Example & Co', url: 'https://example.com/a?b=1', snippet: 'The best page' }]);
+});
+
+test('a hostile page of unclosed tags and comments is read in linear time, not minutes', () => {
+  const start = Date.now();
+  for (const unit of ['<!--', '<script', '<a', '<br']) htmlToText(unit.repeat(500_000)); // 2 MB each, like a cut page
+  assert.ok(Date.now() - start < 2000, `took ${Date.now() - start} ms`);
+  assert.equal(htmlToText('ok<!-- never closed <b>x</b>'), 'ok', 'an unclosed comment is the rest of the page');
+  assert.equal(htmlToText('ok<script>steal() <b>x</b>'), 'ok');
 });
 
 test('tool server schemas and keys', () => {

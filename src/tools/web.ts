@@ -22,10 +22,11 @@ export function get(url: URL, signal: AbortSignal, ms = 20_000): Promise<{ statu
   });
 }
 
-/** Readable text from HTML, without scripts, styles or markup. */
+/** Readable text from HTML, without scripts, styles or markup. Every pattern stops at the next < or runs to the end
+ *  (an unclosed script or comment is the rest of the page, as in a browser), so a hostile page can't make it quadratic. */
 export const htmlToText = (html: string) => html
-  .replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
-  .replace(/<(br|\/p|\/div|\/li|\/h\d|\/tr)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ')
+  .replace(/<(script|style|noscript|svg|template)[\s\S]*?(?:<\/\1>|$)/gi, ' ').replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+  .replace(/<(br|\/p|\/div|\/li|\/h\d|\/tr)\b[^<>]*>/gi, '\n').replace(/<[^<>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
   .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
 

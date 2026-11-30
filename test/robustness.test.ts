@@ -112,3 +112,29 @@ test('keys and tokens inside a logged value are redacted from the audit log', ()
   assert.ok(!deep.includes(key), `a key nested deep in a tool server's arguments is not logged: ${deep}`);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('a model or key changed while a message runs counts from the next message', async (t) => {
+  const dir = tmp();
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'local', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
+  const app = new App(dir); t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const old = app.brain(); let finish = () => {};
+  old.turn = () => new Promise<void>((r) => (finish = r));
+  const done = app.send('hello');
+  app.forgetBrains(); // Settings saved a new model mid-turn
+  assert.equal(app.brain(), old, 'the running turn keeps its brain');
+  finish(); await done;
+  assert.notEqual(app.brain(), old, 'the next message gets a fresh brain with the new settings');
+});
+
+test('a brain picked while a message runs still lets that message be saved', async (t) => {
+  const dir = tmp();
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'local', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
+  const app = new App(dir); t.after(() => { app.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  let finish = () => {};
+  app.brain().turn = () => new Promise<void>((r) => (finish = r));
+  const done = app.send('remember this turn');
+  app.settings.brain = 'gemini'; // Settings saved another brain mid-turn
+  finish(); await done;
+  const saved = JSON.parse(fs.readFileSync(nodePath.join(dir, 'chat.json'), 'utf8'));
+  assert.equal(saved.brain, 'local'); assert.equal(saved.history[0].text, 'remember this turn');
+});

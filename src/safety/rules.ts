@@ -7,6 +7,7 @@ import type { Part, Word } from './lexer.ts';
 import { classifyCommand, readPath, type Ctx } from './command.ts';
 import { fetchWrites } from './fetch.ts';
 import { inlineRisk, sedRisk } from './inline.ts';
+import { archive } from './archive.ts';
 import * as P from './programs.ts';
 
 export const progName = (v: string): string => slash(v).split('/').pop()!.toLowerCase().replace(/\.(exe|com|bat|cmd|ps1)$/, '');
@@ -32,7 +33,7 @@ export function pathArgs(name: string, args: Word[], win: boolean): Word[] | nul
   const pos = [...(dest ? named.slice(0, -1) : named), ...args.filter((a) => /^--?[\w-]+=./.test(a.v)).map((a) => ({ ...a, v: a.v.slice(a.v.indexOf('=') + 1) })),
     ...args.flatMap((a) => { const m = /^(?:-\w*|[^@=]*=)@(.+)$/.exec(a.v); return m ? [{ ...a, v: m[1]!.replace(/;\w+=.*$/, '') }] : []; })]; // -d@file, -Fx=@file
   if (name === 'find') { const i = args.findIndex((a) => /^[-(!]/.test(a.v)); return (i < 0 ? args : args.slice(0, i)); }
-  const patternFirst = ['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq', 'findstr'].includes(name) && !has(args, /^(-e|-f|--regexp|--file)/);
+  const patternFirst = ['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq', 'findstr'].includes(name) && !has(args, /^(-e|-f|--regexp|--file|\/[cCgG]:)/);
   return patternFirst ? pos.slice(1) : pos;
 }
 
@@ -72,7 +73,8 @@ const SED_PRINT = /^\s*((\d+|\$|\/[^/]*\/)(\s*,\s*(\d+|\$|\/[^/]*\/))?\s*)?p\s*$
 export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): Verdict {
   const pos = positionals(args, ctx.win), low = lower(args), win = ctx.win;
   if (P.NEVER.has(name) || /^mkfs/.test(name)) return block(`${name} changes the system, disks, keychains or background jobs, so I never run it.`);
-  if (P.RUNS_PACKAGES.has(name) || (P.SUB_LOOK[name] || P.INSTALLERS.has(name)) && P.INSTALL.test(pos[0]?.v ?? '')) return ask(`That installs, removes or runs a downloaded package with ${name}.`);
+  const runsPkg = /^(npm|pnpm|yarn|bun)$/.test(name) && (/^(exec|x|create)$/.test(pos[0]?.v ?? '') || pos[0]?.v === 'init' && !!pos[1]); // npm init vite runs create-vite
+  if (P.RUNS_PACKAGES.has(name) || runsPkg || (P.SUB_LOOK[name] || P.INSTALLERS.has(name)) && P.INSTALL.test(pos[0]?.v ?? '')) return ask(`That installs, removes or runs a downloaded package with ${name}.`);
   if (P.SHELLS.has(name)) {
     let i = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a.v));
     if (i >= 0 && args[i + 1]?.v === '--') i++;
@@ -97,6 +99,9 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
   if (P.INTERPRETERS.has(name)) {
     if (part.pipeIn && !['awk', 'gawk'].includes(name)) return block(`That pipes text straight into ${name}, running code nobody has read.`);
     if (P.VERSIONED.has(name) && args.length && args.every((a) => /^(-v|-V|--version)$/.test(a.v))) return safe();
+    const m = /^python/.test(name) ? args.findIndex((a) => /^-m/.test(a.v)) : -1, mod = m < 0 ? '' : args[m]!.v.slice(2) || args[m + 1]?.v || '';
+    if (/^(http\.server|SimpleHTTPServer)$/.test(mod) || name === 'php' && has(args, /^-S/)) return ask('That serves files to other computers on the network.');
+    if (/^pip3?$/.test(mod)) return worst(review(`That runs ${name} code.`), programRule('pip', args.slice(m + (args[m]!.v.length > 2 ? 1 : 2)), part, ctx));
     if ((name === 'perl' || name === 'ruby') && has(args, /^-[a-zA-Z]*i/)) return worst(review(`That edits files in place with ${name}.`), ...targets(pos, ctx, false));
     const risk = inlineRisk(name, args);
     return risk ? ask(risk) : review(`That runs ${name} code.`);
@@ -123,10 +128,13 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
       const extract = (name === 'tar' && has(args, /^(-?[a-zA-Z]*x[a-zA-Z]*|--extract|--get)$/)) || name === 'unzip' || (name === '7z' && /^[xe]$/.test(pos[0]?.v ?? ''));
       if (extract && reachesReadOnly(ctx, ctx.cwd)) return block(READ_ONLY_REASON);
       // scp, rsync and any host:path send files to (or fetch them from) another computer.
-      const remote = name === 'scp' || name === 'rsync' || pos.some((a) => /^([^\s/@]+@)?[a-z0-9][\w.-]+:/i.test(a.v));
+      const remote = name === 'scp' || name === 'rsync' || pos.some((a) => /^([^\s/@]+@)?[a-z0-9][\w.-]+:/i.test(a.v)), ar = archive(name, args, pos);
+      // robocopy /MIR and /PURGE delete what the source lacks, /MOVE deletes the source; an archive may delete what it packs.
+      const gone = name === 'robocopy' && has(args, /^\/(mir|purge|mov|move)$/i) ? pos : ar.deletes ? ar.srcs : [];
       return worst(review(`That ${name === 'tar' || name === 'zip' ? 'packs or unpacks' : name === 'ln' ? 'links' : 'copies'} files.`), remote ? ask(`That copies files to or from another computer with ${name}.`) : safe(),
         extract ? ask('That unpacks an archive, which can write files anywhere it names.') : safe(), ...targets(dest.length ? landing(name, pos, args, ctx) : dirArgs(name, args), ctx, false),
-        ...(name === 'ln' ? linkSources(pos, args, ctx) : []), dest.length ? intoTree(name, pos, args, ctx) : safe());
+        ...(name === 'ln' ? linkSources(pos, args, ctx) : []), dest.length ? intoTree(name, pos, args, ctx) : safe(), ...targets(ar.writes, ctx, false),
+        ar.unsure ? ask(`That ${name} option runs another program or packs the files a list names.`) : safe(), ...(gone.length ? [ask(`That ${name} command deletes files.`), ...targets(gone, ctx, true)] : []));
     }
     case 'mkdir': case 'md': return worst(...pos.map((w) => {
       if (w.vars || w.subst) return review("That makes a folder whose name I can't see yet.");
@@ -169,7 +177,10 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
     const { files, unsure, sends } = fetchWrites(name, args);
     return worst((P.FETCHERS.has(name) && !sends ? review : ask)(`That connects to the network with ${name}.`), ...unsure, ...targets(files, ctx, false));
   }
-  if (P.SUB_LOOK[name]) { const sub = pos[0]?.v.toLowerCase(); return sub && P.SUB_LOOK[name].has(sub) ? safe() : review(`That ${name} command changes something.`); }
+  if (P.SUB_LOOK[name]) {
+    const sub = pos[0]?.v.toLowerCase();
+    if (name === 'defaults' && !P.SUB_LOOK.defaults!.has(sub ?? '') || /^(config|set|get|token|services|ruby|sh|irb|bundle)$/.test(sub ?? '')) return ask(`That ${name} ${sub} changes settings or services, or runs code.`);
+    return sub && P.SUB_LOOK[name].has(sub) ? safe() : review(`That ${name} command changes something.`); }
   if (P.VERSIONED.has(name) && args.length && args.every((a) => /^(-v|-V|--version|version)$/.test(a.v))) return safe();
   if (P.LOOK.has(name)) {
     const re = P.CHANGING_FLAGS[name];
@@ -228,7 +239,9 @@ function findScope(args: Word[], ctx: Ctx): string | null {
 function gitRule(args: Word[], ctx: Ctx): Verdict {
   const i = args.findIndex((a) => !/^-/.test(a.v)), sub = args[i]?.v ?? '';
   const named = P.GIT_LOOK.has(sub) ? [] : positionals(args.filter((_, j) => !/^(-m|--message)$/.test(args[j - 1]?.v ?? '')), ctx.win).slice(i === 0 ? 1 : 0);
-  return worst(gitSub(args, ctx), has(args, /^--no-index$/) ? ask('git --no-index compares any two files, outside the repository too.') : safe(), ...named.map((w) => readPath(w, ctx, false)));
+  const rev = (w: Word): Word => (ctx.win && /^[a-z]:[\\/]/i.test(w.v) ? w : { ...w, v: w.v.replace(/^(:\d:|[^:/\\]*:)(?!\/\/)/, '') }); // HEAD:.env is the file .env
+  const out = sub === 'archive' ? args.flatMap((a, j) => (a.v === '-o' && args[j + 1] ? [args[j + 1]!] : /^-o./.test(a.v) ? [{ ...a, v: a.v.slice(2) }] : [])) : sub === 'bundle' && named[0]?.v === 'create' ? named.slice(1, 2) : [];
+  return worst(gitSub(args, ctx), has(args, /^--no-index$/) ? ask('git --no-index compares any two files, outside the repository too.') : safe(), ...named.map((w) => readPath(rev(w), ctx, false)), ...targets(out, ctx, false));
 }
 
 function gitSub(args: Word[], ctx: Ctx): Verdict {
@@ -240,9 +253,12 @@ function gitSub(args: Word[], ctx: Ctx): Verdict {
     return worst(review('That git command changes where or how git runs.'), args[k] ? gitSub(args.slice(k), { ...ctx, cwd: null }) : safe());
   }
   const sub = args[0]!.v, rest = args.slice(1), pos = positionals(rest, ctx.win);
+  if (/^credential/.test(sub)) return block('That git command reads or changes your saved passwords.');
+  if (/^(clone|ls-remote)$/.test(sub) && has(rest, /^-u/)) return ask('That git option runs another program.');
+  if (/^(send-email|imap-send|daemon|instaweb)$/.test(sub) || sub === 'push' && has(rest, /:\/\/|^[^\s/@=]+@[\w.-]+:|^--repo/)) return ask(`That git ${sub} sends or serves the repository to another computer.`);
   if (/^(reset|clean|checkout|restore|stash|rm|switch|merge|rebase|pull|apply|am|cherry-pick|revert)$/.test(sub) && reachesReadOnly(ctx, ctx.cwd === null ? null : repoRoot(ctx.cwd) ?? ctx.cwd)) return block(READ_ONLY_REASON);
   // Throwing work away or rewriting history asks; ordinary commits, fetches and pushes are the middle tier.
-  if (P.GIT_DESTROY.test(sub) || P.GIT_DESTROY_IF[sub] && has(rest, P.GIT_DESTROY_IF[sub]) || sub === 'push' && has(rest, /^(-f|--force|--force-with-lease(=.*)?|--force-if-includes|--mirror|--delete|-d|--prune)$|^\+/)) return ask(`That git ${sub} can throw away work or rewrite history.`);
+  if (P.GIT_DESTROY.test(sub) || P.GIT_DESTROY_IF[sub] && has(rest, P.GIT_DESTROY_IF[sub]) || sub === 'push' && has(rest, /^(-f|--force|--force-with-lease(=.*)?|--force-if-includes|--mirror|--delete|-d|--prune)$|^[+:]/) || sub === 'checkout' && pos.length > 1 && !has(rest, /^(-b|-t|--track|--orphan)$/)) return ask(`That git ${sub} can throw away work or rewrite history.`);
   // git config can set core.fsmonitor, core.pager or an alias that runs a program on the next git command.
   if (sub === 'config' && !/^(get|list)$/.test(pos[0]?.v ?? '') && (pos.length > 1 || /^(set|unset|edit|rename-section|remove-section)$/.test(pos[0]?.v ?? '') || has(rest, /^(--add|--unset(-all)?|--replace-all|--rename-section|--remove-section|-e|--edit)$/))) return ask('That git config command changes settings, which can make git run other programs.');
   if (sub === 'bisect' && pos[0]?.v === 'run' || sub === 'submodule' && pos.some((p) => p.v === 'foreach')) return ask(`That git ${sub} runs a command.`);

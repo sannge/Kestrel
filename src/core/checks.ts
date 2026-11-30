@@ -59,18 +59,20 @@ async function brainCheck(id: 'claude' | 'chatgpt'): Promise<CheckResult> {
 async function geminiCheck(): Promise<CheckResult> {
   const key = getSecret('gemini_api_key') ?? process.env.GEMINI_API_KEY;
   if (!key) return { id: 'gemini', ok: null, text: 'No Gemini key yet. Add it in Settings.' };
+  let ws: WebSocket | undefined;
   try {
     const model = await pickLiveModel(key), setup = liveSetup(model, 'You are a test.', TOOLS);
-    const ws = new WebSocket(`${LIVE_WS}?access_token=${encodeURIComponent(await mintLiveToken(key, setup))}`);
+    ws = new WebSocket(`${LIVE_WS}?access_token=${encodeURIComponent(await mintLiveToken(key, setup))}`);
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('No answer from Gemini Live in 20s.')), 20_000);
-      ws.onopen = () => ws.send(JSON.stringify({ setup }));
-      ws.onmessage = async (m) => { const d = JSON.parse(typeof m.data === 'string' ? m.data : await (m.data as Blob).text()); if (d.setupComplete) { clearTimeout(t); resolve(); } };
-      ws.onclose = (e) => { clearTimeout(t); reject(new Error(`Gemini closed the session: ${e.code} ${e.reason}`)); };
+      ws!.onopen = () => ws!.send(JSON.stringify({ setup }));
+      // A bad frame rejects the test; thrown inside an async handler it would be an unhandled rejection and crash Kestrel.
+      ws!.onmessage = async (m) => { try { const d = JSON.parse(typeof m.data === 'string' ? m.data : await (m.data as Blob).text()); if (d.setupComplete) { clearTimeout(t); resolve(); } } catch (e) { clearTimeout(t); reject(e as Error); } };
+      ws!.onclose = (e) => { clearTimeout(t); reject(new Error(`Gemini closed the session: ${e.code} ${e.reason}`)); };
     });
-    ws.close();
     return { id: 'gemini', ok: true, text: `Connected. Voice session opened (${model.replace('models/', '')}).` };
   } catch (e) { return { id: 'gemini', ok: false, text: (e as Error).message.slice(0, 300) }; }
+  finally { if (ws) { ws.onclose = null; ws.close(); } } // also on the 20s timeout, so the socket never lingers
 }
 
 export const runCheck = (id: CheckId): Promise<CheckResult> => (id === 'gemini' ? geminiCheck() : brainCheck(id));

@@ -88,8 +88,9 @@ export class App {
     this.#brains.set(id, b);
     return b;
   }
-  /** Model or key changed: the next message starts its brain fresh with them. */
-  forgetBrains() { if (!this.#turn) { for (const b of this.#brains.values()) b.reset(); this.#brains.clear(); } }
+  /** Model or key changed: the next message starts its brain fresh with them (after the running one, if one is). */
+  forgetBrains() { if (this.#turn) { this.#stale = true; return; } for (const b of this.#brains.values()) b.reset(); this.#brains.clear(); }
+  #stale = false;
   setBrain(id: Settings['brain']) { this.settings.brain = id; saveSettings(this.settings, this.dir); }
 
   /** Checks for due reminders and tasks every 20 seconds while Kestrel runs (and once at start, for any it missed). */
@@ -119,9 +120,9 @@ export class App {
   async send(text: string, { unattended = false } = {}): Promise<boolean> {
     if (this.#turn) throw new Error('Still working on the last message.');
     const turn = (this.#turn = new AbortController());
-    let label = '';
+    let label = '', ran: Brain | undefined; // the brain this turn ran on, even if Settings picked another meanwhile
     try { // brain() can throw (no API key yet): that must still reach the window as an error, not vanish.
-      const b = this.brain(); label = b.label;
+      const b = (ran = this.brain()); label = b.label;
       this.session.newTurn(); this.session.unattended = unattended; this.history.push({ who: 'user', text });
       this.audit.write({ kind: 'turn', note: `${b.id}: ${text.slice(0, 200)}` });
       this.emit({ type: 'turn', running: true, brain: label });
@@ -130,8 +131,9 @@ export class App {
     } catch (e) { if (!turn.signal.aborted) this.emit({ type: 'error', message: (e as Error).message }); return false; }
     finally {
       this.#turn = null; this.session.unattended = false; this.emit({ type: 'turn', running: false, brain: label });
-      const b = this.#brains.get(this.settings.brain);
+      const b = ran;
       if (b) { this.#saved = { v: 1, brain: b.id, state: b.save(), history: this.history, taint: this.session.taint.state }; try { saveChat(this.#chatFile, this.#saved); } catch (e) { console.error('[kestrel] chat not saved:', (e as Error).message); } }
+      if (this.#stale) { this.#stale = false; this.forgetBrains(); } // saved above first, so the fresh brain carries on from it
     }
   }
   /** Voice mode's tool calls: Stop and New chat end them, as they end a typed turn. */
