@@ -52,6 +52,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       KESTREL_NO_LAUNCH: '1'
+      KESTREL_NO_WINDOW: '1' # no Edge or Chrome window on a headless runner; they were the processes left behind
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -99,6 +100,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       KESTREL_NO_LAUNCH: '1'
+      KESTREL_NO_WINDOW: '1' # no Edge or Chrome window on a headless runner; they were the processes left behind
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -120,20 +122,27 @@ jobs:
           ~/Applications/Kestrel.app/Contents/MacOS/Kestrel
           node scripts/check-update.ts dist/Kestrel-mac-arm64.dmg
           rm -rf ~/Applications/Kestrel.app
-      - name: Kestrel-Setup.exe
+      # Built, then tested, in separate steps: each step's log is kept when it ends, so a runner that stalls in the
+      # test (twice, with no log at all) still leaves the build's log and names the step it stalled in.
+      - name: Build Kestrel-Setup.exe
         if: runner.os == 'Windows'
-        timeout-minutes: 15 # well past its usual 6; failing here keeps the log, where the job's own limit loses it
+        timeout-minutes: 12 # usually 7
         shell: pwsh
         run: |
-          $t0 = Get-Date; function Note($what) { Write-Host ('[{0:mm\:ss}] {1}' -f ((Get-Date) - $t0), $what) }
           git archive --format=zip --prefix=Kestrel/ -o "$env:RUNNER_TEMP\kestrel.zip" HEAD
           $env:KESTREL_ARCHIVE = "$env:RUNNER_TEMP\kestrel.zip"
-          Note 'build the package'; & ./install/install.ps1 -Package "$env:RUNNER_TEMP\pkg"
-          Note 'build the setup'; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & ./install/install.ps1 -Package "$env:RUNNER_TEMP\pkg"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           & $iscc /Q "/DSrc=$env:RUNNER_TEMP\pkg\Kestrel" "/DVersion=$v" /Odist install\kestrel.iss; if ($LASTEXITCODE) { throw 'ISCC failed' }
           Get-ChildItem dist | Format-Table Name, @{ n = 'MB'; e = { [int]($_.Length / 1MB) } }
+      - name: Install, update and remove Kestrel-Setup.exe
+        if: runner.os == 'Windows'
+        timeout-minutes: 10 # usually 4
+        shell: pwsh
+        run: |
+          $t0 = Get-Date; function Note($what) { Write-Host ('[{0:mm\:ss}] {1}' -f ((Get-Date) - $t0), $what) }
           $dir = "$env:LOCALAPPDATA\Programs\Kestrel"; $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kestrel.lnk'
           # Waits for the setup program itself, not for what it starts (Start-Process -Wait waits for those too, and once
           # hung the whole job until the 30-minute limit), and gives up after 5 minutes naming what was still running.
@@ -158,6 +167,14 @@ jobs:
           Note 'uninstall'; $null = Setup "$dir\unins000.exe"
           for ($i = 0; ($i -lt 60) -and (Test-Path "$dir\node.exe"); $i++) { Start-Sleep 1 }
           if ((Test-Path $lnk) -or (Test-Path "$dir\node.exe")) { throw 'uninstall left files' }
+      - name: Stop anything the Windows test left running
+        if: always() && runner.os == 'Windows'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Kestrel"
+          Get-Process | Where-Object { $_.Path -like "$dir*" -or $_.Path -like '*Kestrel-Setup*' } | Format-Table Id, Path
+          Get-Process | Where-Object { $_.Path -like "$dir*" -or $_.Path -like '*Kestrel-Setup*' } | Stop-Process -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: kestrel-${{ runner.os }}

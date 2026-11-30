@@ -14,6 +14,7 @@ function candidates(): string[] {
 
 /** Returns the browser process when Kestrel started one, so it can be closed with Kestrel. */
 export function openWindow(url: string, profileDir: string): ChildProcess | undefined {
+  if (process.env.KESTREL_NO_WINDOW) return; // CI runners have no screen to show it on; the open link holds a one-time key, so it isn't logged
   const browser = candidates().find((p) => fs.existsSync(p));
   if (!browser) return void openExternal(url);
   const child = spawn(browser, [`--app=${url}`, `--user-data-dir=${profileDir}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,860'], { detached: true, stdio: 'ignore' });
