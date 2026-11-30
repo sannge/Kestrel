@@ -14,7 +14,7 @@ const TAKES = {
 };
 /** Options that send something of the user's: data, files, a login or cookies. A plain header is no more than the address itself. */
 const SENDS = {
-  curl: /^(-[dFTXub]|--(data(-\w+)?|form(-string)?|json|upload-file|request|post\w*|user|proxy-user|cookie|oauth2-bearer|aws-sigv4))$/,
+  curl: /^(-[dFTXub]|--(data(-\w+)?|form(-string)?|json|upload-file|request|post\w*|user|proxy-user|cookie|oauth2-bearer|aws-sigv4|url-query|variable))$/,
   wget: /^(--(post-data|post-file|body-data|body-file|method|user|password|http-user|http-password|proxy-user|proxy-password|ftp-user|ftp-password|load-cookies|ask-password))$/,
 };
 const LOGIN_HEADER = /^\s*(@|(proxy-)?authorization\s*:|cookie\s*:|[\w-]*(token|key|auth|secret)[\w-]*\s*:)/i;

@@ -140,3 +140,17 @@ test('API brain: a picture from a tool goes to Claude as an image, and is left o
   assert.doesNotMatch(JSON.stringify(brain.save()), /iVBORw0KGgoA/);
   assert.match(JSON.stringify(brain.save()), /not kept after a restart/);
 });
+
+test('a tool step that throws (the audit log can\'t be written) still gets an answer, so the next message is accepted', async (t) => {
+  const { s: ok } = session(t), audit = { write() { throw new Error('disk full'); } };
+  const s = new Session({ home: ok.home, memory: { notes: ok.notes } as never, audit: audit as never });
+  const use = { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'u1', name: 'list_files', input: { path: '~' } }, { type: 'tool_use', id: 'u2', name: 'list_files', input: { path: '~/x' } }] };
+  const client: any = { beta: { messages: { stream: () => ({ on: () => {}, finalMessage: async () => use }) } } };
+  const api = new ApiBrain({ client });
+  await assert.rejects(api.turn('look', s, new AbortController().signal), /disk full/);
+  assert.deepEqual((api.save().at(-1) as any).content.map((b: any) => [b.tool_use_id, b.is_error]), [['u1', true], ['u2', true]]);
+  const sse = new Response(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'list_files', arguments: '{"path":"~"}' } }, { index: 1, id: 'c2', function: { name: 'list_files', arguments: '{}' } }] } }] })}\n\ndata: [DONE]\n\n`);
+  const local = new LocalBrain({ url: 'http://127.0.0.1:1/v1', model: 'm', fetcher: (async () => sse) as typeof fetch });
+  await assert.rejects(local.turn('look', s, new AbortController().signal), /disk full/);
+  assert.deepEqual((local.save() as any[]).slice(-2).map((m) => [m.role, m.tool_call_id]), [['tool', 'c1'], ['tool', 'c2']]);
+});

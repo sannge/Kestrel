@@ -2,6 +2,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import fs from 'node:fs';
+
+if (process.env.ECHO_PIDS) fs.appendFileSync(process.env.ECHO_PIDS, `${process.pid}\n`); // so a test can see which copies still run
 
 const server = new McpServer({ name: 'echo', version: '1.0.0' });
 server.registerTool('echo', { description: 'Echo the text back', inputSchema: { text: z.string() } }, async ({ text }) => ({ content: [{ type: 'text', text: `echo: ${text} (key ${process.env.ECHO_KEY ?? 'none'})` }] }));

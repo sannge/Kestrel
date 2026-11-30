@@ -54,14 +54,18 @@ export class Helper extends EventEmitter {
     const p = (this.#proc = spawn(this.file, this.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, KESTREL_DEMO_CAPTURE: undefined } }));
     readline.createInterface({ input: p.stdout! }).on('line', (l) => this.#line(l));
     p.stdin!.on('error', () => {});
+    let ended = false;
     const gone = () => {
+      if (ended) return; ended = true;
       for (const w of this.#wait.values()) { clearTimeout(w.timer); w.reject(new Error('The screen helper stopped.')); }
       this.#wait.clear();
       if (this.#proc !== p) return;
       this.#proc = null;
       if (this.#keep && !this.#closing) setTimeout(() => { if (!this.#proc && !this.#closing) this.start().catch(() => {}); }, 3000).unref();
     };
-    p.on('exit', gone); p.on('error', gone);
+    // 'close' comes once its output is all read, so a reply sent just before it exits still lands; 'exit' is the fallback
+    // in case something it started holds the output open.
+    p.on('close', gone); p.on('error', gone); p.on('exit', () => setTimeout(gone, 2000).unref());
     return p;
   }
 

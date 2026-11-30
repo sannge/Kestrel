@@ -62,12 +62,16 @@ export class LocalBrain implements Brain {
       const used = calls.filter(Boolean);
       messages.push({ role: 'assistant', content: content || null, ...(used.length ? { tool_calls: used } : {}) });
       if (!used.length) return;
-      const pictures: Part[] = [];
-      for (const c of used) {
-        let args: unknown = null; try { args = JSON.parse(c.function.arguments || '{}'); } catch { /* answered below */ }
-        const r = args === null ? { ok: false, text: 'Those arguments weren\'t valid JSON. Send them again.' } : await s.call(c.function.name, args, signal);
-        messages.push({ role: 'tool', tool_call_id: c.id, content: r.text });
-        for (const p of 'pictures' in r ? r.pictures ?? [] : []) pictures.push({ type: 'image_url', image_url: { url: `data:${p.mime};base64,${p.data}` } });
+      const pictures: Part[] = []; let done = 0;
+      try {
+        for (const c of used) {
+          let args: unknown = null; try { args = JSON.parse(c.function.arguments || '{}'); } catch { /* answered below */ }
+          const r = args === null ? { ok: false, text: 'Those arguments weren\'t valid JSON. Send them again.' } : await s.call(c.function.name, args, signal);
+          messages.push({ role: 'tool', tool_call_id: c.id, content: r.text }); done++;
+          for (const p of 'pictures' in r ? r.pictures ?? [] : []) pictures.push({ type: 'image_url', image_url: { url: `data:${p.mime};base64,${p.data}` } });
+        }
+      } finally { // a call that threw still answers every request, or the server refuses the chat from then on
+        for (const c of used.slice(done)) messages.push({ role: 'tool', tool_call_id: c.id, content: 'This step did not finish.' });
       }
       // Tool messages carry only text in this format, so pictures follow as the user's next message.
       if (pictures.length) messages.push({ role: 'user', content: [{ type: 'text', text: 'The pictures from those steps:' }, ...pictures] });

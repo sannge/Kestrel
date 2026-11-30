@@ -14,7 +14,8 @@ import { dataDir, loadSettings } from '../src/config/dirs.ts';
 
 const HOME = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kestrel-modes-')));
 fs.mkdirSync(nodePath.join(HOME, 'proj', '.git'), { recursive: true });
-const tier = (c: string) => classifyCommand(c, HOME, { cwd: nodePath.join(HOME, 'proj') }).level;
+// These are bash commands, so they are graded as bash on every OS; cmd's own rules are tested in safety.test.ts.
+const tier = (c: string) => classifyCommand(c, HOME, { cwd: nodePath.join(HOME, 'proj'), win: false }).level;
 
 test('commands fall into tiers: looks are safe, routine work is the middle tier, destructive and risky steps ask', () => {
   const want: Record<Level, string[]> = {

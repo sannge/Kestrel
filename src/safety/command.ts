@@ -49,7 +49,7 @@ function classifyPart(part: Part, ctx: Ctx): Verdict {
   // cmd ends a command's name at , ; or = too (rd=/s=/q=C:\x is rd /s /q C:\x), and has no NAME=value prefix.
   const h0 = words[0];
   if (ctx.win && h0 && /[,;=\v\f\xff]/.test(h0.v)) words = [...h0.v.split(/[,;=\v\f\xff]+/).filter(Boolean).map((v) => ({ ...h0, v })), ...words.slice(1)];
-  while (words[0] && !ctx.win && !words[0].quoted && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push((HIJACK.test(words[0].v) ? ask : review)(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
+  while (words[0] && !ctx.win && (!words[0].quoted || (words[0].qat ?? 0) > words[0].v.indexOf('=')) && /^[A-Za-z_]\w*=/.test(words[0].v)) { out.push((HIJACK.test(words[0].v) ? ask : review)(`That sets ${words[0].v.split('=')[0]} for the command, which can change what it runs.`)); words = words.slice(1); }
   // Look through wrappers (env, nohup, timeout 5, xargs ...) to the program that really runs.
   while (words[0] && !words[0].vars && !words[0].subst && WRAPPERS.has(progName(words[0].v))) {
     const name = progName(words[0].v);

@@ -131,7 +131,7 @@ export class Memory {
     for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.md')) : []) {
       const file = nodePath.join(dir, name), lines = fs.readFileSync(file, 'utf8').split('\n');
       const keep = lines.filter((l) => !(l.startsWith('- ') && l.toLowerCase().includes(needle) && gone.push(l.slice(2))));
-      if (keep.length !== lines.length) fs.writeFileSync(file, keep.join('\n'));
+      if (keep.length !== lines.length) { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, keep.join('\n')); fs.renameSync(tmp, file); } // whole, or not at all
     }
     if (gone.length) await this.sync();
     return gone;

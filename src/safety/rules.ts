@@ -73,8 +73,9 @@ const SED_PRINT = /^\s*((\d+|\$|\/[^/]*\/)(\s*,\s*(\d+|\$|\/[^/]*\/))?\s*)?p\s*$
 export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): Verdict {
   const pos = positionals(args, ctx.win), low = lower(args), win = ctx.win;
   if (P.NEVER.has(name) || /^mkfs/.test(name)) return block(`${name} changes the system, disks, keychains or background jobs, so I never run it.`);
-  const runsPkg = /^(npm|pnpm|yarn|bun)$/.test(name) && (/^(exec|x|create)$/.test(pos[0]?.v ?? '') || pos[0]?.v === 'init' && !!pos[1]); // npm init vite runs create-vite
-  if (P.RUNS_PACKAGES.has(name) || runsPkg || (P.SUB_LOOK[name] || P.INSTALLERS.has(name)) && P.INSTALL.test(pos[0]?.v ?? '')) return ask(`That installs, removes or runs a downloaded package with ${name}.`);
+  const runsPkg = /^(npm|pnpm|yarn|bun)$/.test(name) && (/^(exec|x|create|explore)$/.test(pos[0]?.v ?? '') || pos[0]?.v === 'init' && !!pos[1]); // npm init vite runs create-vite
+  const bareYarn = name === 'yarn' && !pos.length && !has(args, /^(-v|--version|-h|--help)$/); // plain yarn installs, running each package's scripts
+  if (P.RUNS_PACKAGES.has(name) || runsPkg || bareYarn || name === 'dotnet' && /^(tool|workload|nuget)$/.test(pos[0]?.v ?? '') || (P.SUB_LOOK[name] || P.INSTALLERS.has(name)) && P.INSTALL.test(pos[0]?.v ?? '')) return ask(`That installs, removes or runs a downloaded package with ${name}.`);
   if (P.SHELLS.has(name)) {
     let i = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a.v));
     if (i >= 0 && args[i + 1]?.v === '--') i++;
@@ -102,7 +103,9 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
     const m = /^python/.test(name) ? args.findIndex((a) => /^-m/.test(a.v)) : -1, mod = m < 0 ? '' : args[m]!.v.slice(2) || args[m + 1]?.v || '';
     if (/^(http\.server|SimpleHTTPServer)$/.test(mod) || name === 'php' && has(args, /^-S/)) return ask('That serves files to other computers on the network.');
     if (/^pip3?$/.test(mod)) return worst(review(`That runs ${name} code.`), programRule('pip', args.slice(m + (args[m]!.v.length > 2 ? 1 : 2)), part, ctx));
-    if ((name === 'perl' || name === 'ruby') && has(args, /^-[a-zA-Z]*i/)) return worst(review(`That edits files in place with ${name}.`), ...targets(pos, ctx, false));
+    if (/^(deno|bun)$/.test(name) && pos.some((a) => /^(https?|npm|jsr):/i.test(a.v))) return ask(`That runs code ${name} downloads straight from the internet.`);
+    const gawkInPlace = /^g?awk$/.test(name) && args.some((a, i) => /^(-i|--include)$/.test(a.v) && /inplace/.test(args[i + 1]?.v ?? '') || /^(-i|--include=)inplace/.test(a.v));
+    if ((name === 'perl' || name === 'ruby') && has(args, /^-[a-zA-Z]*i/) || gawkInPlace) return worst(review(`That edits files in place with ${name}.`), ...targets(pos, ctx, false));
     const risk = inlineRisk(name, args);
     return risk ? ask(risk) : review(`That runs ${name} code.`);
   }
@@ -180,12 +183,14 @@ export function programRule(name: string, args: Word[], part: Part, ctx: Ctx): V
   if (P.SUB_LOOK[name]) {
     const sub = pos[0]?.v.toLowerCase();
     if (name === 'defaults' && !P.SUB_LOOK.defaults!.has(sub ?? '') || /^(config|set|get|token|services|ruby|sh|irb|bundle)$/.test(sub ?? '')) return ask(`That ${name} ${sub} changes settings or services, or runs code.`);
+    if (name === 'defaults' && pos[1] && /[\\/]/.test(pos[1].v)) return worst(safe(), readPath(pos[1], ctx, false)); // defaults read ~/Library/x reads that file
     return sub && P.SUB_LOOK[name].has(sub) ? safe() : review(`That ${name} command changes something.`); }
   if (P.VERSIONED.has(name) && args.length && args.every((a) => /^(-v|-V|--version|version)$/.test(a.v))) return safe();
   if (P.LOOK.has(name)) {
     const re = P.CHANGING_FLAGS[name];
     return re && has(args, re) ? ask(`That ${name} option writes files or runs another program.`) : safe();
   }
+  if (name === 'go' && pos[0]?.v === 'run' && pos.some((a) => a.v.includes('@'))) return ask('That downloads a Go module and runs it.');
   if (P.BUILDERS.has(name)) return review(`That builds or runs the project with ${name}.`);
   return ask(`${name} isn't a program I know.`);
 }
@@ -241,7 +246,17 @@ function gitRule(args: Word[], ctx: Ctx): Verdict {
   const named = P.GIT_LOOK.has(sub) ? [] : positionals(args.filter((_, j) => !/^(-m|--message)$/.test(args[j - 1]?.v ?? '')), ctx.win).slice(i === 0 ? 1 : 0);
   const rev = (w: Word): Word => (ctx.win && /^[a-z]:[\\/]/i.test(w.v) ? w : { ...w, v: w.v.replace(/^(:\d:|[^:/\\]*:)(?!\/\/)/, '') }); // HEAD:.env is the file .env
   const out = sub === 'archive' ? args.flatMap((a, j) => (a.v === '-o' && args[j + 1] ? [args[j + 1]!] : /^-o./.test(a.v) ? [{ ...a, v: a.v.slice(2) }] : [])) : sub === 'bundle' && named[0]?.v === 'create' ? named.slice(1, 2) : [];
-  return worst(gitSub(args, ctx), has(args, /^--no-index$/) ? ask('git --no-index compares any two files, outside the repository too.') : safe(), ...named.map((w) => readPath(rev(w), ctx, false)), ...targets(out, ctx, false));
+  const url = (w: Word) => /:\/\/|^[^\s/@]+@[\w.-]+:|^[\w.-]{2,}:(?![\\/])/.test(w.v), val = (...opts: string[]) => args.flatMap((a, j) => {
+    const eq = a.v.indexOf('='), o = eq > 0 ? a.v.slice(0, eq) : a.v;
+    return !opts.includes(o) ? [] : eq > 0 ? [{ ...a, v: a.v.slice(eq + 1) }] : args[j + 1] ? [args[j + 1]!] : [];
+  });
+  // clone, worktree add, mv and checkout-index --prefix write files where they're told, startup folders included; tag -F reads its file.
+  const into = [...(sub === 'clone' ? named.filter((w) => !url(w)) : sub === 'worktree' && named[0]?.v === 'add' ? named.slice(1) : sub === 'mv' ? named : []), ...val('--prefix', '--separate-git-dir')];
+  if (into.length > 8) return worst(gitSub(args, ctx), ask(`That git ${sub} names more places to write than I check one by one.`));
+  return worst(gitSub(args, ctx), ...val('-F', '--file').map((w) => readPath(w, ctx, false)), ...targets(into, ctx, false), ...into.map((w) => {
+    const at = resolvePath(w.v, ctx.home, ctx.cwd ?? ctx.home);
+    return !w.vars && !w.subst && (protectedBelow(at, ctx.home) || onPath(`${at}/x`, ctx.home)) ? ask(`That fills ${w.v}, which holds startup files, settings or programs on your PATH.`) : safe();
+  }), has(args, /^--no-index$/) ? ask('git --no-index compares any two files, outside the repository too.') : safe(), ...named.map((w) => readPath(rev(w), ctx, false)), ...targets(out, ctx, false));
 }
 
 function gitSub(args: Word[], ctx: Ctx): Verdict {

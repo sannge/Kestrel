@@ -138,3 +138,25 @@ test('a brain picked while a message runs still lets that message be saved', asy
   const saved = JSON.parse(fs.readFileSync(nodePath.join(dir, 'chat.json'), 'utf8'));
   assert.equal(saved.brain, 'local'); assert.equal(saved.history[0].text, 'remember this turn');
 });
+
+test('two quick Reconnects leave one copy of each tool server running, not two', async (t) => {
+  const dir = tmp(), file = nodePath.join(dir, 'mcp.json'), pids = nodePath.join(dir, 'pids.txt');
+  fs.writeFileSync(nodePath.join(dir, 'settings.json'), JSON.stringify({ brain: 'api', notesDir: nodePath.join(dir, 'notes'), embed: { kind: 'basic' } }));
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', nodePath.resolve('test/fixtures/echo-server.ts')], env: { ECHO_PIDS: pids } } } }));
+  const app = new App(dir);
+  t.after(async () => { app.close(); await app.servers.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await Promise.all([app.startServers(), app.startServers()]);
+  const alive = fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).filter((p) => { try { process.kill(Number(p), 0); return true; } catch { return false; } });
+  assert.equal(fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).length, 2, 'both presses started one');
+  assert.equal(alive.length, 1, 'the older one was closed');
+  assert.ok(app.session.tools.has('echo__echo') && app.servers.status[0]?.ok);
+});
+
+test('a screen helper reply that comes in just after the helper exits still answers the call', async (t) => {
+  const { Helper } = await import('../src/screen/helper.ts');
+  // The helper exits at once; something it left holding its output writes the reply a moment later.
+  const late = `setTimeout(() => process.stdout.write(JSON.stringify({ id: 1, ok: true, result: { n: 1 } }) + '\\n'), 300)`;
+  const h = new Helper(process.execPath, ['-e', `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(late)}], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();`]);
+  t.after(() => h.close());
+  assert.deepEqual(await h.call('look'), { n: 1 });
+});

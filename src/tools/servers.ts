@@ -60,23 +60,25 @@ export function uniqueNames(tools: Tool[], real: string[]): Tool[] {
 
 export class ToolServers {
   tools: Tool[] = []; status: ServerStatus[] = [];
-  #clients: Client[] = [];
+  #clients: Client[] = []; #gen = 0;
   readonly file: string;
   constructor(file: string) { this.file = file; }
 
   /** (Re)connects every server in the file. A broken server is reported, never fatal. */
   async start(): Promise<void> {
-    await this.close();
+    const closing = this.close(), gen = this.#gen; // a newer start (two quick Reconnects) or a close makes this one stale
+    await closing;
     let conf: Record<string, ServerConf> = {};
     try { conf = (JSON.parse(fs.readFileSync(this.file, 'utf8')) as { mcpServers?: Record<string, ServerConf> }).mcpServers ?? {}; } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.status = [{ name: 'mcp.json', ok: false, tools: 0, error: `can't be read: ${(e as Error).message}` }];
       return;
     }
-    const results = await Promise.all(Object.entries(conf).filter(([, c]) => !c.disabled).map(([name, c]) => this.#connect(name, c)));
+    const results = await Promise.all(Object.entries(conf).filter(([, c]) => !c.disabled).map(([name, c]) => this.#connect(name, c, gen)));
+    if (gen !== this.#gen) return;
     this.tools = results.flatMap((r) => r.tools); this.status = results.map((r) => r.status);
   }
 
-  async #connect(name: string, c: ServerConf): Promise<{ tools: Tool[]; status: ServerStatus }> {
+  async #connect(name: string, c: ServerConf, gen: number): Promise<{ tools: Tool[]; status: ServerStatus }> {
     const fail = (error: string) => ({ tools: [], status: { name, ok: false, tools: 0, error } });
     if (!NAME.test(name)) return fail('a server name is up to 24 letters, digits, - or _');
     const client = new Client({ name: 'kestrel', version: '0.2.0' });
@@ -90,6 +92,7 @@ export class ToolServers {
         transport = new StdioClientTransport({ command: c.command, args: (c.args ?? []).map(String), env: { ...cleanEnv(process.env), ...withSecrets(c.env) } as Record<string, string>, stderr: 'ignore' });
       } else return fail('needs a "command" or a "url"');
       await client.connect(transport, { timeout: CONNECT_MS });
+      if (gen !== this.#gen) throw new Error('replaced by a newer reconnect'); // its process is closed below, never left running
       this.#clients.push(client);
       const list: { name: string; description?: string; inputSchema: unknown }[] = [], seen = new Set<string>();
       for (let cursor: string | undefined, i = 0; i < 20; i++) {
@@ -107,7 +110,7 @@ export class ToolServers {
   }
 
   async close(): Promise<void> {
-    const all = this.#clients; this.#clients = []; this.tools = []; this.status = [];
+    this.#gen++; const all = this.#clients; this.#clients = []; this.tools = []; this.status = [];
     await Promise.all(all.map((c) => c.close().catch(() => {})));
   }
 }

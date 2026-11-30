@@ -126,3 +126,15 @@ test('a search while a sync drops the note it matched skips the gone chunk inste
     m.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('forgetting a fact rewrites the inbox note whole: a save that fails leaves it as it was', async () => {
+  const dir = tmp(), notes = nodePath.join(dir, 'Notes'), m = new Memory({ dbFile: nodePath.join(dir, 'm.db'), notesDir: notes });
+  try {
+    const file = nodePath.join(notes, await m.remember('the gate code changed'));
+    await m.remember('the dentist is on Tuesday');
+    const before = fs.readFileSync(file, 'utf8');
+    fs.mkdirSync(`${file}.${process.pid}.tmp`); // the new copy can't be written (EISDIR), as on a full disk
+    await assert.rejects(m.forget('dentist'));
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'never half-written in place');
+  } finally { m.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

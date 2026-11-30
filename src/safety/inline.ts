@@ -11,7 +11,9 @@ const FLAG: Record<string, RegExp> = {
 const DELETES = /\b(rmtree|remove(Sync)?|removedirs|unlink(Sync)?|rmdir(Sync)?|rm(Sync|_rf?|_f)?|truncate|rename(Sync)?|chmod(Sync)?|chown)\s*\(|\b(rm_rf|rm_r|File\.delete|FileUtils)\b/;
 const WRITES = /\b(write_text|write_bytes|writeFile(Sync)?|appendFile(Sync)?|createWriteStream|copyFile(Sync)?|file_put_contents|writeTextFile|Bun\.write|shutil\.\w+|File\.write|IO\.write|symlink(Sync)?)\b|\bopen\s*\([^)]*,\s*['"][^'"]*[wax+]|\bopen\s*\([^)]*['"]\s*\+?[>|]/;
 const RUNS = /\b(subprocess|child_process|shell_exec|passthru|proc_open|Open3|Deno\.(run|Command)|__import__|importlib|ctypes|b64decode|fromCharCode)\b|\b(os\.(system|popen\w*|exec\w*|spawn\w*|fork\w*)|os\.execute|pty\.spawn|Kernel\.(system|exec|spawn)|[Ii][Oo]\.popen)\b|\bBun\.(spawn|\$)|(?<![\w.$])(system|popen\w*|spawn\w*|exec(v|l|lp|vp|le|ve|vpe|lpe|Sync|File|FileSync)?|eval|Function|getattr|atob)\s*[('"`]|(?<![\w.$])(system|exec)\s+\S|\bqx\b|%x\{|\bdo (shell )?script\b|\brun script\b/;
-const OSA = /\b(delete|keystroke|key code|System Events|empty|duplicate|Terminal|iTerm)\b/i;
+const OSA = /\b(delete|keystroke|key code|System Events|empty|duplicate|Terminal|iTerm|doShellScript|ObjC|do JavaScript|javascript|send|open for access)\b|\$\.NS/i;
+/** Code that asks the system's password store (or Kestrel's own saved keys) for a secret. */
+const CREDS = /\b(keyring|keytar|secretstorage|SecItemCopyMatching|SecKeychain\w*|CryptUnprotectData|ProtectedData|find-(generic|internet)-password|ConvertTo-SecureString|SecureStringToBSTR|PtrToStringBSTR)\b/i;
 
 /** The inline code a command line hands an interpreter, if any. */
 function codeOf(name: string, args: Word[]): string[] {
@@ -36,11 +38,12 @@ function codeOf(name: string, args: Word[]): string[] {
 export function inlineRisk(name: string, args: Word[]): string | null {
   const code = codeOf(name, args), js = /^(node|bun|deno)$/.test(name);
   for (const c of code) {
+    if (CREDS.test(c)) return `That ${name} code reads saved passwords or keys.`;
     if (DELETES.test(c)) return `That ${name} code deletes, moves or changes files.`;
     if (WRITES.test(c)) return `That ${name} code writes files.`;
     if (/^g?awk$/.test(name) && /\|\s*getline|\|&|\bprint[f]?\b[^;{}]*[>|]/.test(c)) return `That ${name} code writes files or runs other programs.`;
     if (RUNS.test(c) || (!js && c.includes('`'))) return `That ${name} code runs other programs or code it builds.`;
-    if (name === 'osascript' && OSA.test(c)) return 'That AppleScript deletes, types or controls other apps.';
+    if (name === 'osascript' && OSA.test(c)) return 'That AppleScript deletes, types, sends, runs shell or browser code, or controls other apps.';
   }
   return null;
 }

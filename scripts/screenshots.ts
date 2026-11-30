@@ -70,6 +70,8 @@ await js(`document.querySelector('#voice-set').scrollIntoView({ block: 'start' }
 await js(`document.querySelector('#settings').close(); document.querySelector('#open-guide').click()`); await sleep(1000);
 await js(`[...document.querySelectorAll('#guide summary')].find((s) => /^Permissions/.test(s.textContent)).click()`); await sleep(500); await shot('guide');
 
-ws.close(); chrome.kill(); app.close(); await srv.close();
-fs.rmSync(home, { recursive: true, force: true });
+ws.close(); app.close(); await srv.close();
+// Chrome keeps writing its profile while it shuts down, so wait for it to exit before removing the folder.
+if (chrome.exitCode === null) await new Promise<void>((r) => { chrome.once('exit', () => r()); chrome.kill(); });
+fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 process.exit(0);

@@ -17,12 +17,16 @@ const SECRET = [
   /(^|\/)\.(netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)$/, /(^|\/)\.config\/(gh|gcloud|op|anthropic|hub|rclone|github-copilot)(\/|$)/,
   /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.claude\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)kestrel\/secrets\.[\w.-]+$/,
   /(^|\/)jarvis\/data\/secrets\.json$/, /(^|\/)library\/(keychains|cookies)(\/|$)/, /\/(cookies|login data( for account)?|web data|local state)(-journal)?$/,
-  /(^|\/)\.env(?!\.(example|sample|template)$)(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn|ppk)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
-  /(^|\/)\.(bash|zsh|fish|python|node_repl|psql|mysql)_history$/, /(^|\/)\.zsh_sessions(\/|$)/, /(^|\/)consolehost_history\.txt$/,
+  /(^|\/)\.env(?!\.(example|sample|template)$)(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks|kdbx|ovpn|ppk)$/, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?([.~][\w~]*)?$/,
+  /(^|\/)\.(bash|zsh|fish|python|node_repl|psql|mysql|sh|sqlite|rediscli|irb)_history$/, /(^|\/)(\.zhistory|\.histfile|\.local\/share\/zsh\/history|\.config\/fish\/fish_history)$/, /(^|\/)\.zsh_sessions(\/|$)/, /(^|\/)consolehost_history\.txt$/,
   /(^|\/)appdata\/(roaming\/microsoft\/(credentials|protect|crypto|systemcertificates)|local\/microsoft\/credentials)(\/|$)/,
   /\/(user data|profiles)\/.*\/(cookies(\.sqlite)?|login data|logins\.json|key4\.db)$/, /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/,
   /(^|\/)\.(mozilla|thunderbird)\/.*\/(cookies\.sqlite|logins\.json|key4\.db|cert9\.db)$/,
   /(^|\/)(\.cargo\/credentials(\.toml)?|\.gem\/credentials|\.terraform\.d\/credentials\.tfrc\.json|\.vault-token|\.s3cfg|\.gemini\/oauth_creds\.json|(\.cache\/|\.)huggingface\/token|\.local\/share\/fish\/fish_history)$/,
+  // Tool and cloud logins, wallets, and chat apps' saved sessions.
+  /(^|\/)(\.config\/git\/credentials|\.m2\/settings(-security)?\.xml|\.gradle\/gradle\.properties|(\.composer|\.config\/composer)\/auth\.json|\.boto|\.databrickscfg|\.dbt\/profiles\.yml|wallet\.dat|\.nuget\/nuget\/nuget\.config|\.aider\.conf\.yml|\.bundle\/config|library\/application support\/claude\/claude_desktop_config\.json)$/,
+  /(^|\/)(\.kube|\.vercel|\.netlify|\.supabase|\.pulumi|\.minikube|\.tsh|\.age|\.ethereum|\.electrum|\.subversion\/auth|\.(wrangler|fly|railway|ngrok2|openai|snowsql|aliyun|ibmcloud|continue)|\.config\/(netlify|ngrok|sops|age|heroku|doctl|glab-cli|stripe|openai|filezilla|configstore|goose)|library\/application support\/(bitcoin|exodus|com\.vercel\.cli|ngrok))(\/|$)/,
+  /\/(discord|slack)\/local storage(\/|$)/,
   // A process's environment, command line and memory hold Kestrel's own keys (and other programs'): /proc/self/environ, /proc/123/mem ...
   /^\/proc\/[^/]+\/(task\/[^/]+\/)?(environ|cmdline|mem|maps|fd)(\/|$)/, /^\/proc\/(self|thread-self)(\/|$)/,
 ];
@@ -33,13 +37,15 @@ const PRIVATE = [
 ];
 /** Writing here could make something run later on its own, or change how the system or this app behaves. */
 const NO_WRITE = [
-  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|zlogout|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc|bash_aliases)$/,
+  /(^|\/)\.(zshrc(\.zwc)?|zprofile|zshenv|zlogin|zlogout|zcompdump[\w.-]*|kshrc|mkshrc|cshrc|tcshrc|bashrc|bash_profile|bash_login|bash_logout|profile|login|inputrc|xprofile|xinitrc|xsession|xsessionrc|pam_environment|gitconfig|curlrc|wgetrc|bash_aliases)$/,
   // Startup files of editors, multiplexers and REPLs that can run shell commands when they start.
   /(^|\/)\.(vimrc|gvimrc|exrc|emacs|tmux\.conf|screenrc|psqlrc|sqliterc|irbrc|pryrc|rprofile|hgrc|condarc|lesskey)$/, /(^|\/)\.(emacs\.d|vim|oh-my-zsh|pip)(\/|$)/, /(^|\/)\.config\/(nvim|tmux|pip|zsh|lesskey)(\/|$)/, /(^|\/)\.git\/(config|hooks)(\/|$)/,
   /(^|\/)\.config\/(fish|autostart|autostart-scripts|systemd|environment\.d|git|plasma-workspace\/(env|shutdown))(\/|$)/,
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.(desktop|app|plist|lnk|url|scr)(\/|$)/,
-  /(^|\/)library\/(launchagents|launchdaemons|startupitems|preferences|keychains|application support\/com\.apple)(\/|$)/,
-  /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)jarvis\/(skills|data)(\/|$)/, /(^|\/)(library\/application support|appdata\/roaming|\.local\/share|\.config)\/kestrel(\/|$)/, /(^|\/)appdata\/local\/programs(\/|$)/, /(^|\/)crontab$/, /\/site-packages\/[^/]*\.pth$/, /\/start menu\/programs\/startup(\/|$)/,
+  /(^|\/)library\/(launchagents|launchdaemons|startupitems|preferences|keychains|application support\/(com\.apple[^/]*|iterm2\/scripts\/autolaunch))(\/|$)/,
+  // Folders whose files run on their own: rc.d folders, IPython startup, editor extensions, window-manager autostart, tool settings that name a program.
+  /(^|\/)(\.(bashrc|zshrc)\.d|\.ipython\/profile_[^/]+\/startup|\.hammerspoon|\.(vscode|vscode-insiders|vscode-oss|cursor|windsurf)\/extensions|\.config\/(powershell|direnv|i3|sway|hypr|openbox|lxsession|labwc|awesome|bspwm|qtile))(\/|$)/, /(^|\/)\.(yarnrc(\.yml)?|bunfig\.toml|cargo\/config(\.toml)?)$/,
+  /(^|\/)\.(ssh|gg|tauri|claude|codex)(\/|$)/, /(^|\/)jarvis\/(skills|data)(\/|$)/, /(^|\/)(library\/application support|appdata\/roaming|\.local\/share|\.config)\/kestrel(\/|$)/, /(^|\/)appdata\/local\/programs(\/|$)/, /(^|\/)crontab$/, /\/site-packages\/([^/]*\.pth|(site|user)customize\.py)$/, /\/start menu\/programs\/startup(\/|$)/,
   /(^|\/)documents\/(windows)?powershell\/.*profile\.ps1$/, /^[a-z]:\/(windows|program files( \(x86\))?|programdata)(\/|$)/,
 ];
 /** Folders on PATH under home: a new file there can stand in for a real program (git, python, ls) in every later command. */
@@ -56,6 +62,10 @@ const SECRET_ROOTS = [
   'appdata/roaming/microsoft', 'appdata/local/microsoft/credentials', 'appdata/local/packages', 'appdata/local/google/chrome', 'appdata/roaming/kestrel',
   'appdata/roaming/mozilla', 'jarvis/data', '.oci', '.config/rclone', '.config/github-copilot', '.cargo/credentials', '.cargo/credentials.toml', '.gem/credentials',
   '.terraform.d/credentials.tfrc.json', '.vault-token', '.s3cfg', '.gemini/oauth_creds.json', '.cache/huggingface/token', '.local/share/fish/fish_history', '.thunderbird',
+  'library/application support/microsoft edge', 'library/application support/bravesoftware', 'library/application support/arc', 'library/application support/vivaldi', 'library/application support/chromium',
+  'library/application support/com.operasoftware.opera', 'library/thunderbird', 'library/application support/1password', 'library/application support/slack', 'library/application support/discord',
+  '.config/microsoft-edge', '.config/bravesoftware', '.config/vivaldi', '.config/opera', '.config/slack', '.config/discord', 'appdata/local/microsoft/edge', 'appdata/local/bravesoftware',
+  'appdata/local/vivaldi', 'appdata/roaming/opera software', 'appdata/roaming/thunderbird', 'appdata/roaming/slack', 'appdata/roaming/discord', '.kube', '.ethereum', '.electrum',
 ];
 /** Startup files and settings folders under home: copying a whole folder over one of their parents could replace them. */
 const NO_WRITE_ROOTS = ['.zshrc', '.zshenv', '.zprofile', '.bashrc', '.bash_profile', '.profile', '.gitconfig', '.vimrc', '.ssh', '.claude', '.codex', '.config/autostart',
@@ -142,7 +152,7 @@ export const READ_ONLY_REASON = 'That folder is read-only evidence, so nothing i
 /** The first secret or private place inside the folder `abs`, following links, if there is one. */
 function secretBelow(abs: string, home: string): string | null {
   const mine = [abs, realOf(abs)].map(fold), homes = [...new Set([slash(home), realOf(slash(home))].map(fold))];
-  for (const r of SECRET_ROOTS) for (const h of homes) if (mine.some((a) => `${h}/${r}`.startsWith(a + '/'))) return `~/${r}`;
+  for (const r of SECRET_ROOTS) for (const h of homes) if (mine.some((a) => `${h}/${r}/`.startsWith(a + '/'))) return `~/${r}`;
   return null;
 }
 export interface ReadOpts { recursive?: boolean; cwd?: string }

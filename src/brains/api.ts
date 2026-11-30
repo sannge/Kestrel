@@ -38,12 +38,16 @@ export class ApiBrain implements Brain {
       const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
       if (!uses.length) return;
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
-      for (const u of uses) {
-        // A reply cut off by the length limit can carry a half-written tool input: never run it.
-        const r = msg.stop_reason === 'max_tokens' ? { ok: false, text: 'Your reply was cut off before this input was complete. Send it again, smaller.' } : await s.call(u.name, u.input, signal);
-        results.push({ type: 'tool_result', tool_use_id: u.id, is_error: !r.ok, content: r.pictures?.length ? [{ type: 'text', text: r.text }, ...r.pictures.map((p) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: p.mime, data: p.data } }))] : r.text });
+      try {
+        for (const u of uses) {
+          // A reply cut off by the length limit can carry a half-written tool input: never run it.
+          const r = msg.stop_reason === 'max_tokens' ? { ok: false, text: 'Your reply was cut off before this input was complete. Send it again, smaller.' } : await s.call(u.name, u.input, signal);
+          results.push({ type: 'tool_result', tool_use_id: u.id, is_error: !r.ok, content: r.pictures?.length ? [{ type: 'text', text: r.text }, ...r.pictures.map((p) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: p.mime, data: p.data } }))] : r.text });
+        }
+      } finally { // a call that threw (the audit log can't be written) still answers every request, or the API refuses the chat
+        for (const u of uses.slice(results.length)) results.push({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: 'This step did not finish.' });
+        messages.push({ role: 'user', content: results });
       }
-      messages.push({ role: 'user', content: results });
       if (signal.aborted) return;
     }
   }

@@ -13,11 +13,11 @@ export const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'tcsh
 export const WIN_SHELLS = new Set(['powershell', 'pwsh', 'cmd']);
 export const INTERPRETERS = new Set(['python', 'python3', 'python2', 'node', 'deno', 'bun', 'perl', 'ruby', 'php', 'lua', 'osascript', 'tclsh', 'wscript', 'cscript', 'mshta', 'rscript', 'awk', 'gawk']);
 /** Programs that pass the rest of the line to another program; the classifier looks through them. */
-export const WRAPPERS = new Set(['env', 'nohup', 'nice', 'time', 'timeout', 'command', 'builtin', 'exec', 'caffeinate', 'stdbuf', 'ionice', 'xargs', 'watch', 'start', 'busybox']);
+export const WRAPPERS = new Set(['env', 'nohup', 'nice', 'time', 'timeout', 'command', 'builtin', 'exec', 'caffeinate', 'stdbuf', 'ionice', 'xargs', 'watch', 'start', 'busybox', 'arch']);
 /** Wrapper options whose value is the next word, not the program. */
 export const WRAPPER_VALUES: Record<string, Set<string>> = {
   env: new Set(['-u', '--unset', '-C', '--chdir', '-S', '--split-string']), timeout: new Set(['-s', '--signal', '-k', '--kill-after']),
-  stdbuf: new Set(['-i', '-o', '-e', '--input', '--output', '--error']), nice: new Set(['-n', '--adjustment']), ionice: new Set(['-c', '-n', '--class', '--classdata']),
+  stdbuf: new Set(['-i', '-o', '-e', '--input', '--output', '--error']), nice: new Set(['-n', '--adjustment']), arch: new Set(['-d']), ionice: new Set(['-c', '-n', '--class', '--classdata']),
 };
 /** Build tools: they run the project's own code, which is the middle tier like `npm test`. */
 export const BUILDERS = new Set(['make', 'cmake', 'ninja', 'meson', 'gradle', 'mvn', 'cargo', 'go', 'tsc', 'dotnet', 'swift', 'rustc', 'javac', 'java', 'gcc', 'g++', 'clang', 'cc']);
@@ -78,7 +78,7 @@ export const SUB_LOOK: Record<string, Set<string>> = {
 export const FETCHERS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'irm', 'invoke-restmethod']);
 /** Package managers: installing or removing software always asks. */
 export const INSTALLERS = new Set(['apt', 'apt-get', 'dnf', 'yum', 'pacman', 'zypper', 'snap', 'flatpak', 'winget', 'choco', 'scoop', 'port', 'gem', 'cargo', 'go', 'uv', 'conda', 'mas', 'softwareupdate', 'bun', 'deno', 'pipx']);
-export const INSTALL = /^(install|i|in|add|uninstall|remove|rm|un|upgrade|update|up|ci|link|unlink|publish|tap|untap|reinstall|global|dlx|get)$/i;
+export const INSTALL = /^(install|i|in|add|uninstall|remove|rm|un|upgrade|update|up|ci|link|unlink|publish|tap|untap|reinstall|global|dlx|get|download|wheel|rebuild)$/i;
 /** Programs that download a package and run it straight away. */
 export const RUNS_PACKAGES = new Set(['npx', 'pnpx', 'bunx', 'uvx']);
 /** Git subcommands that can throw away work or rewrite history. */

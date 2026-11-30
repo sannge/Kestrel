@@ -2,7 +2,8 @@
 // It never guesses in the user's favour: anything it can't follow (expansions, groups, loops) is flagged so the
 // classifier asks first. `win` switches to cmd.exe rules, where a backslash is just a path character.
 
-export interface Word { v: string; quoted: boolean; glob: boolean; vars: boolean; subst: boolean }
+/** qat: where in v the first quoted or escaped character is (FOO="a b" is still an assignment; "FOO=a" is not). */
+export interface Word { v: string; quoted: boolean; glob: boolean; vars: boolean; subst: boolean; qat?: number }
 export interface Redirect { op: string; target: Word | null }
 export interface Part {
   text: string; pipeIn: boolean; pipeOut: boolean; words: Word[]; redirects: Redirect[];
@@ -47,8 +48,8 @@ export function splitCommand(cmd: string, { win = false }: { win?: boolean } = {
     if (c === '\n' || c === ';') { endPart(i); start = i + 1; continue; }
     if (!win && c === '#' && !word) { while (i < s.length && s[i] !== '\n') i++; i--; continue; }
     if (!win && c === '\\' && n === '\n') { i++; continue; }
-    if (!win && c === '\\') { if (i + 1 < s.length) { w().v += n; w().quoted = true; i++; } continue; }
-    if (c === '"' || (!win && c === "'")) { quote = c; w().quoted = true; continue; }
+    if (!win && c === '\\') { if (i + 1 < s.length) { w().qat ??= w().v.length; w().v += n; w().quoted = true; i++; } continue; }
+    if (c === '"' || (!win && c === "'")) { quote = c; w().qat ??= w().v.length; w().quoted = true; continue; }
     if (c === '|') {
       if (n === '|') { endPart(i); start = i + 2; i++; continue; }
       part.pipeOut = true; endPart(i, { pipeIn: true }); start = i + (n === '&' ? 2 : 1); if (n === '&') i++; continue;
