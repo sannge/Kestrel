@@ -3,6 +3,10 @@
 ;   ISCC.exe /DSrc=DIR\Kestrel /DVersion=0.2.0 /Odist install\kestrel.iss
 ; Per-user install like the one-line installer: no admin rights, same folder, listed in Settings > Apps.
 #define Run '--disable-warning=ExperimentalWarning ""{app}\bin\kestrel.mjs"" launch'
+; Stops only the Kestrel running from its folder, and waits for it, so its files can be replaced or removed. The folder
+; is always DefaultDirName; it is named from the environment, not as {app}, because a quote in the user's name
+; (C:\Users\O'Neil) would break the command, and the command has no quotes of its own for the same reason.
+#define Stop '$d = Join-Path $env:LOCALAPPDATA Programs\Kestrel; $p = Get-Process node, kestrel-helper -ErrorAction SilentlyContinue | Where-Object Path -like (Join-Path $d *); $p | Stop-Process -Force; $p | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue'
 
 [Setup]
 AppId=Kestrel
@@ -21,9 +25,10 @@ SetupIconFile={#Src}\assets\kestrel.ico
 UninstallDisplayIcon={app}\assets\kestrel.ico
 Compression=lzma2
 SolidCompression=yes
-; force: the background copy has no window to close, and Restart Manager only stops what holds files in {app}.
-CloseApplications=force
-; Every install, update and removal keeps a log in %TEMP% ("Setup Log ...txt"), which names what Restart Manager closed.
+; Kestrel is stopped by PrepareToInstall below, not by Restart Manager: a forced Restart Manager shutdown of the running
+; copy cut the whole machine off the network in about half of CI's updates over a running copy.
+CloseApplications=no
+; Every install, update and removal keeps a log in %TEMP% ("Setup Log ...txt").
 SetupLogging=yes
 WizardStyle=modern
 
@@ -49,12 +54,18 @@ Filename: "{app}\node.exe"; Parameters: "{#Run}"; WorkingDir: "{%USERPROFILE}"; 
 Filename: "{app}\node.exe"; Parameters: "{#Run} --background"; WorkingDir: "{%USERPROFILE}"; Flags: nowait runhidden; Check: Relaunch
 
 [UninstallRun]
-; Stop only the Kestrel running from this folder, so its files can be removed. The folder is always DefaultDirName; it is
-; named from the environment, not as '{app}', because a quote in the user's name (C:\Users\O'Neil) would break the command.
-Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""$d = Join-Path $env:LOCALAPPDATA 'Programs\Kestrel'; Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $d 'node.exe') | Stop-Process -Force; Get-Process kestrel-helper -ErrorAction SilentlyContinue | Where-Object Path -like (Join-Path $d '*') | Stop-Process -Force; Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Kestrel -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; RunOnceId: "StopKestrel"
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""{#Stop}; Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name Kestrel -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; RunOnceId: "StopKestrel"
 
 [Code]
 function Relaunch: Boolean;
 begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
+// Before any file is replaced: stop the Kestrel running from this folder, the same way the uninstaller does.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -Command "{#Stop}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
 end;

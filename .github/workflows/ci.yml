@@ -110,8 +110,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-        rep: [1, 2, 3, 4] # TEMPORARY: four Windows runs per push, to catch the hang
-        exclude: [{ os: macos-latest, rep: 2 }, { os: macos-latest, rep: 3 }, { os: macos-latest, rep: 4 }]
+        rep: [1, 2, 3, 4, 5, 6] # TEMPORARY: six Windows runs per push, to check the hang is gone
+        exclude: [{ os: macos-latest, rep: 2 }, { os: macos-latest, rep: 3 }, { os: macos-latest, rep: 4 }, { os: macos-latest, rep: 5 }, { os: macos-latest, rep: 6 }]
     runs-on: ${{ matrix.os }}
     env:
       KESTREL_NO_LAUNCH: '1'
