@@ -18,6 +18,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: ['22.18', '24']
+        # GitHub's Mac runners are often all busy, and a release waits on every test: Mac runs the Node it ships (24).
+        exclude: [{ os: macos-latest, node: '22.18' }]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -45,11 +47,7 @@ jobs:
   # The one-line installers, run on this commit exactly as a user would, then an update over a running copy and an uninstall.
   install:
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     env:
       KESTREL_NO_LAUNCH: '1'
       KESTREL_NO_WINDOW: '1' # no Edge or Chrome window on a headless runner; they were the processes left behind
@@ -58,22 +56,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: macOS app
-        if: runner.os == 'macOS'
-        run: |
-          git archive --format=tar.gz --prefix=Kestrel/ -o "$RUNNER_TEMP/kestrel.tgz" HEAD
-          export KESTREL_ARCHIVE="$RUNNER_TEMP/kestrel.tgz"
-          bash install/install.sh
-          plutil -lint ~/Applications/Kestrel.app/Contents/Info.plist
-          test -f ~/Applications/Kestrel.app/Contents/Resources/kestrel.icns && test -L ~/Desktop/Kestrel.app
-          du -sh ~/Applications/Kestrel.app
-          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel
-          node scripts/smoke-launch.ts
-          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel && bash install/install.sh
-          bash install/install.sh --uninstall
-          test ! -e ~/Applications/Kestrel.app && test ! -e ~/Desktop/Kestrel.app
       - name: Windows app
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           git archive --format=zip --prefix=Kestrel/ -o "$env:RUNNER_TEMP\kestrel.zip" HEAD
@@ -89,14 +72,46 @@ jobs:
           & ./install/install.ps1 -Uninstall
           if ((Test-Path $lnk) -or (Test-Path "$env:LOCALAPPDATA\Programs\Kestrel")) { throw 'uninstall left files' }
 
+  # The Mac one, kept out of what a release waits on: GitHub's Mac runners are often all busy, and the Mac app is
+  # also built, installed, launched and updated by the package job, which a release does wait on.
+  install-mac:
+    timeout-minutes: 25
+    runs-on: macos-latest
+    env:
+      KESTREL_NO_LAUNCH: '1'
+      KESTREL_NO_WINDOW: '1' # no Edge or Chrome window on a headless runner; they were the processes left behind
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: macOS app
+        run: |
+          git archive --format=tar.gz --prefix=Kestrel/ -o "$RUNNER_TEMP/kestrel.tgz" HEAD
+          export KESTREL_ARCHIVE="$RUNNER_TEMP/kestrel.tgz"
+          bash install/install.sh
+          plutil -lint ~/Applications/Kestrel.app/Contents/Info.plist
+          test -f ~/Applications/Kestrel.app/Contents/Resources/kestrel.icns && test -L ~/Desktop/Kestrel.app
+          du -sh ~/Applications/Kestrel.app
+          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel
+          node scripts/smoke-launch.ts
+          ~/Applications/Kestrel.app/Contents/MacOS/Kestrel && bash install/install.sh
+          bash install/install.sh --uninstall
+          test ! -e ~/Applications/Kestrel.app && test ! -e ~/Desktop/Kestrel.app
+
   # Kestrel.dmg and Kestrel-Setup.exe: each carries its own Node, so no Node.js install is needed. Built from this
   # commit, installed, launched and removed here; attached to a GitHub release when a v* tag is pushed.
   package:
     timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: write # the Windows test probe posts to its own check run
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
+        rep: [1, 2, 3, 4] # TEMPORARY: four Windows runs per push, to catch the hang
+        exclude: [{ os: macos-latest, rep: 2 }, { os: macos-latest, rep: 3 }, { os: macos-latest, rep: 4 }]
     runs-on: ${{ matrix.os }}
     env:
       KESTREL_NO_LAUNCH: '1'
@@ -141,17 +156,21 @@ jobs:
         if: runner.os == 'Windows'
         timeout-minutes: 12 # usually 4; the watchdog below ends it at 9
         shell: pwsh
-        # The test is started by WMI, so it inherits no handle from this step, above all not the runner's output pipe.
-        # A background Kestrel or setup that it leaves behind held that pipe open four times, so the step never ended:
-        # not at its timeout, not at the watchdog, and the job hit 30 minutes with no log. It gets this step's
-        # environment from a file instead. Past 9 minutes, what is still running is listed and stopped.
+        # The test is started by WMI, so it inherits nothing from this step; it gets this step's environment from a file.
+        # It has hung so that the runner lost its whole log, past both timeouts, so a probe it starts posts what the
+        # runner is doing to its own check run (scripts/ci-windows-probe.ps1). Past 9 minutes, what still runs is stopped.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PROBE_REP: ${{ matrix.rep }}
         run: |
-          $t = $env:RUNNER_TEMP; $log = "$t\windows-test.log"
+          $t = $env:RUNNER_TEMP; $log = "$t\windows-test.log"; $fin = "$t\windows-test.done"
           Get-ChildItem env: | Export-Clixml "$t\env.xml"
           Set-Content "$t\run-test.ps1" @"
-          Import-Clixml '$t\env.xml' | ForEach-Object { [Environment]::SetEnvironmentVariable(`$_.Key, `$_.Value) }
+          Import-Clixml '$t\env.xml' | ForEach-Object { [Environment]::SetEnvironmentVariable(`$_.Key, `$_.Value) }; Remove-Item '$t\env.xml'
           Set-Location '$PWD'
-          try { & ./scripts/ci-windows-install.ps1 *> '$log'; exit 0 } catch { `$_ | Out-String | Add-Content '$log'; exit 1 }
+          Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'scripts/ci-windows-probe.ps1', '$log', '$fin' -WindowStyle Hidden
+          try { & ./scripts/ci-windows-install.ps1 *> '$log'; `$c = 0 } catch { `$_ | Out-String | Add-Content '$log'; `$c = 1 }
+          Set-Content '$fin' `$c; exit `$c
           "@
           $r = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$((Get-Process -Id $PID).Path)`" -NoProfile -File `"$t\run-test.ps1`"" }
           if ($r.ReturnValue) { throw "WMI could not start the Windows install test ($($r.ReturnValue))." }
@@ -172,6 +191,7 @@ jobs:
           Get-Process | Where-Object { $_.Path -like "$dir*" -or $_.Path -like '*Kestrel-Setup*' } | Format-Table Id, Path
           Get-Process | Where-Object { $_.Path -like "$dir*" -or $_.Path -like '*Kestrel-Setup*' } | Stop-Process -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
+        if: matrix.rep == 1
         with:
           name: kestrel-${{ runner.os }}
           path: dist/*
