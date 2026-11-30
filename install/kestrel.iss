@@ -23,6 +23,8 @@ Compression=lzma2
 SolidCompression=yes
 ; force: the background copy has no window to close, and Restart Manager only stops what holds files in {app}.
 CloseApplications=force
+; Every install, update and removal keeps a log in %TEMP% ("Setup Log ...txt"), which names what Restart Manager closed.
+SetupLogging=yes
 WizardStyle=modern
 
 [InstallDelete]
