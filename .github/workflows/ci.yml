@@ -139,34 +139,22 @@ jobs:
           Get-ChildItem dist | Format-Table Name, @{ n = 'MB'; e = { [int]($_.Length / 1MB) } }
       - name: Install, update and remove Kestrel-Setup.exe
         if: runner.os == 'Windows'
-        timeout-minutes: 10 # usually 4
+        timeout-minutes: 12 # usually 4; the watchdog below ends it at 9
         shell: pwsh
+        # The test runs as its own process writing to a file, not to this step's output: a background Kestrel (or what it
+        # starts) can then never hold the runner's output open, which stalled this job three times with no log kept.
+        # If it runs past 9 minutes, the processes still running are listed and stopped, so the step ends with its log.
         run: |
-          $t0 = Get-Date; function Note($what) { Write-Host ('[{0:mm\:ss}] {1}' -f ((Get-Date) - $t0), $what) }
-          $dir = "$env:LOCALAPPDATA\Programs\Kestrel"; $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kestrel.lnk'
-          # Waits for the setup program itself, not for what it starts (Start-Process -Wait waits for those too, and once
-          # hung the whole job until the 30-minute limit), and gives up after 5 minutes naming what was still running.
-          function Setup($exe) {
-            $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $null = $p.Handle # keeps ExitCode readable
-            if (-not $p.WaitForExit(300000)) { Get-Process | Where-Object Path -like "$dir*" | Format-Table Id, Path; throw "$exe did not finish in 5 minutes" }
-            $p.WaitForExit(); $p.ExitCode
+          $log = "$env:RUNNER_TEMP\windows-test.log"
+          $p = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'scripts/ci-windows-install.ps1' -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+          $null = $p.Handle; $done = $p.WaitForExit(540000)
+          if (-not $done) {
+            Get-CimInstance Win32_Process | Where-Object Name -notin 'svchost.exe', 'conhost.exe' | Sort-Object ProcessId | Format-Table ProcessId, ParentProcessId, Name, CommandLine -Wrap | Out-String -Width 250 | Add-Content $log
+            taskkill /T /F /PID $p.Id | Out-Null
           }
-          Note 'install'; if (Setup dist\Kestrel-Setup.exe) { throw 'install failed' }
-          if (-not (Test-Path $lnk) -or -not (Test-Path "$dir\node.exe")) { throw 'not installed' }
-          Note 'launch'; Start-Process $lnk
-          node scripts/smoke-launch.ts; if ($LASTEXITCODE) { throw 'smoke failed' }
-          # An update installs over a running copy.
-          $running = { Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq "$dir\node.exe" }
-          Start-Process $lnk; for ($i = 0; ($i -lt 60) -and -not (& $running); $i++) { Start-Sleep 1 }
-          if (-not (& $running)) { throw 'relaunch failed' }
-          Note 'update over a running copy'; $u = Setup dist\Kestrel-Setup.exe
-          if ($u -or -not (Test-Path "$dir\node.exe")) { throw "update over a running copy failed ($u)" }
-          # Kestrel updates itself: the running copy hands the setup to its updater, quits, and comes back in the background.
-          Note 'self-update'; Start-Process $lnk; for ($i = 0; ($i -lt 60) -and -not (& $running); $i++) { Start-Sleep 1 }
-          node scripts/check-update.ts dist\Kestrel-Setup.exe; if ($LASTEXITCODE) { throw 'self-update failed' }
-          Note 'uninstall'; $null = Setup "$dir\unins000.exe"
-          for ($i = 0; ($i -lt 60) -and (Test-Path "$dir\node.exe"); $i++) { Start-Sleep 1 }
-          if ((Test-Path $lnk) -or (Test-Path "$dir\node.exe")) { throw 'uninstall left files' }
+          Get-Content $log, "$log.err" -ErrorAction SilentlyContinue
+          if (-not $done) { throw 'The Windows install test stalled for 9 minutes; what was still running is listed above.' }
+          $p.WaitForExit(); if ($p.ExitCode) { throw "The Windows install test failed (exit $($p.ExitCode))." }
       - name: Stop anything the Windows test left running
         if: always() && runner.os == 'Windows'
         timeout-minutes: 2
