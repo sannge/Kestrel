@@ -141,18 +141,26 @@ jobs:
         if: runner.os == 'Windows'
         timeout-minutes: 12 # usually 4; the watchdog below ends it at 9
         shell: pwsh
-        # The test runs as its own process writing to a file, not to this step's output: a background Kestrel (or what it
-        # starts) can then never hold the runner's output open, which stalled this job three times with no log kept.
-        # If it runs past 9 minutes, the processes still running are listed and stopped, so the step ends with its log.
+        # The test is started by WMI, so it inherits no handle from this step, above all not the runner's output pipe.
+        # A background Kestrel or setup that it leaves behind held that pipe open four times, so the step never ended:
+        # not at its timeout, not at the watchdog, and the job hit 30 minutes with no log. It gets this step's
+        # environment from a file instead. Past 9 minutes, what is still running is listed and stopped.
         run: |
-          $log = "$env:RUNNER_TEMP\windows-test.log"
-          $p = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'scripts/ci-windows-install.ps1' -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-          $null = $p.Handle; $done = $p.WaitForExit(540000)
+          $t = $env:RUNNER_TEMP; $log = "$t\windows-test.log"
+          Get-ChildItem env: | Export-Clixml "$t\env.xml"
+          Set-Content "$t\run-test.ps1" @"
+          Import-Clixml '$t\env.xml' | ForEach-Object { [Environment]::SetEnvironmentVariable(`$_.Key, `$_.Value) }
+          Set-Location '$PWD'
+          try { & ./scripts/ci-windows-install.ps1 *> '$log'; exit 0 } catch { `$_ | Out-String | Add-Content '$log'; exit 1 }
+          "@
+          $r = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$((Get-Process -Id $PID).Path)`" -NoProfile -File `"$t\run-test.ps1`"" }
+          if ($r.ReturnValue) { throw "WMI could not start the Windows install test ($($r.ReturnValue))." }
+          $p = Get-Process -Id $r.ProcessId; $null = $p.Handle; $done = $p.WaitForExit(540000)
           if (-not $done) {
             Get-CimInstance Win32_Process | Where-Object Name -notin 'svchost.exe', 'conhost.exe' | Sort-Object ProcessId | Format-Table ProcessId, ParentProcessId, Name, CommandLine -Wrap | Out-String -Width 250 | Add-Content $log
             taskkill /T /F /PID $p.Id | Out-Null
           }
-          Get-Content $log, "$log.err" -ErrorAction SilentlyContinue
+          Get-Content $log -ErrorAction SilentlyContinue
           if (-not $done) { throw 'The Windows install test stalled for 9 minutes; what was still running is listed above.' }
           $p.WaitForExit(); if ($p.ExitCode) { throw "The Windows install test failed (exit $($p.ExitCode))." }
       - name: Stop anything the Windows test left running
