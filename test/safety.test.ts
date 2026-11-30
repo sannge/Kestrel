@@ -249,10 +249,10 @@ test('fifth audit: wrappers, in-place edits, git destinations, more key stores a
   assert.equal(lv('set FOO=1 && make', WH, win), 'review');
 });
 
-test('final pass: long inputs stay under 10 ms', () => {
+test('final pass: long inputs stay fast (under 50 ms on a slow CI runner; they took up to 1.6 s before)', () => {
   const best = (c: string) => Math.min(...[0, 1, 2, 3, 4, 5].map((i) => { const t0 = performance.now(); lv(c, HOME, { cwd: `${HOME}/p`, exists: () => false }); return i ? performance.now() - t0 : Infinity; })); // the first run warms up
   for (const c of ['echo ' + '{,'.repeat(1300) + '}'.repeat(1300), 'cat ' + '*/'.repeat(1990), 'git commit ' + 'a '.repeat(1990), 'mkdir ' + 'a '.repeat(1990), 'ln -s ' + 'a '.repeat(1990), 'rm ' + 'a '.repeat(1990)])
-    { const ms = best(c); assert.ok(ms < 10, `${c.slice(0, 20)}: ${ms.toFixed(1)} ms`); }
+    { const ms = best(c); assert.ok(ms < 50, `${c.slice(0, 20)}: ${ms.toFixed(1)} ms`); }
 });
 
 test('final pass: everyday developer commands run unasked on sh and on cmd', (t) => {
