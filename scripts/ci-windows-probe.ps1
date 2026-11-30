@@ -20,5 +20,7 @@ while ($id -and ((Get-Date) - $t0).TotalMinutes -lt 40) {
     '{0,6} {1,6} {2,5:N0}MB {3,7:N1}s {4} {5}' -f $_.ProcessId, $_.ParentProcessId, ($_.WorkingSetSize / 1MB), (($_.UserModeTime + $_.KernelModeTime) / 1e7), $_.Name, $c }
   $out = @{ title = $last.Substring(0, [Math]::Min(200, $last.Length)); summary = "``````text`n" + (($timeline | Select-Object -Last 60) -join "`n") + "`n``````"; text = "``````text`n" + ($rm -join "`n") + "`n`npid parent memory cpu name command`n" + ($rows -join "`n") + "`n``````" }
   $body = if ($over) { @{ status = 'completed'; conclusion = 'neutral'; output = $out } } else { @{ output = $out } }
-  $null = Call Patch "$api/$id" $body; if ($over) { break }; Start-Sleep 15
+  $null = Call Patch "$api/$id" $body; if ($over) { break }
+  # Wakes as soon as the test ends, so the job's cleanup never stops the probe before its check run is completed.
+  for ($i = 0; $i -lt 15 -and -not (Test-Path $Done); $i++) { Start-Sleep 1 }
 }
